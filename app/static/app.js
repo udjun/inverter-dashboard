@@ -66,7 +66,7 @@ function renderFlow(d) {
   ];
   const lines = legs.map((l) => `<path class="fl-line ${l.active ? "active" : ""}" d="${l.d}"/>`).join("");
   const flows = legs.filter((l) => l.active)
-    .map((l) => `<path class="flow-dash ${l.rev ? "rev" : ""}" style="stroke:${l.color}" d="${l.d}"/>`).join("");
+    .map((l) => `<path class="flow-dash ${l.rev ? "rev" : ""}" style="color:${l.color}" d="${l.d}"/>`).join("");
 
   const gridVal = gp === 0 ? "—" : (gp > 0 ? "↓ " : "↑ ") + W(Math.abs(gp));
   const battVal = bp === 0 ? "спокій" : (bp > 0 ? "↑ " : "↓ ") + W(Math.abs(bp));

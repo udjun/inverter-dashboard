@@ -79,14 +79,15 @@ body {
 .fl-inv-box { fill: #11202b; stroke: var(--accent); stroke-width: 2; }
 .fl-label { fill: var(--muted); font-size: 13px; }
 .fl-val { fill: var(--text); font-size: 17px; font-weight: 700; }
-.fl-line { fill: none; stroke: #27313e; stroke-width: 3; }
-.fl-line.active { stroke-width: 3; }
+.fl-line { fill: none; stroke: #2b3644; stroke-width: 6; }
+.fl-line.active { stroke-width: 6; }
 .fl-ic { font-size: 22px; }
-/* Анімований потік — рух пунктиру (CSS, працює і на мобільних) */
-.flow-dash { fill: none; stroke-width: 4; stroke-dasharray: 2 9; stroke-linecap: round;
-  animation: flowmove 1s linear infinite; }
+/* Анімований потік — великі світні «згустки», що рухаються лінією (CSS). */
+.flow-dash { fill: none; stroke: currentColor; stroke-width: 11; stroke-dasharray: 16 26;
+  stroke-linecap: round; filter: drop-shadow(0 0 6px); opacity: .95;
+  animation: flowmove 1.1s linear infinite; }
 .flow-dash.rev { animation-direction: reverse; }
-@keyframes flowmove { to { stroke-dashoffset: -11; } }
+@keyframes flowmove { to { stroke-dashoffset: -42; } }
 @media (prefers-reduced-motion: reduce) { .flow-dash { animation: none; } }
 
 /* ---- Battery ring ---- */
