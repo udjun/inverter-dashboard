@@ -17,10 +17,12 @@ _STATUS_ICONS = {
 def battery_runtime_hours(snap: InverterSnapshot) -> Optional[float]:
     """На скільки вистачить батареї за поточного споживання (год)."""
     energy = snap.battery_energy_kwh
-    if energy is None or snap.load_power <= 0:
+    # При дуже малому споживанні оцінка не має сенсу (прямує в нескінченність).
+    if energy is None or snap.load_power < 50:
         return None
     load_kw = snap.load_power / 1000.0
-    return round(energy / load_kw, 1)
+    hours = energy / load_kw
+    return round(min(hours, 99.0), 1)
 
 
 def status_text(s: Settings, snap: Optional[InverterSnapshot],

@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from zoneinfo import ZoneInfo
 
@@ -70,11 +70,19 @@ class DeyeOpenApiSource(InverterSource):
         if self._token and time.time() < self._token_exp:
             return
         params = {"appId": self.s.deye_openapi_app_id}
+        # email/пароль можна не дублювати: якщо DEYE_OPENAPI_* порожні — беремо
+        # ті самі, що для deye_account (DEYE_EMAIL / DEYE_PASSWORD).
+        email = self.s.deye_openapi_email or self.s.deye_email
+        password = self.s.deye_openapi_password or self.s.deye_password
+        if not (email and password):
+            raise DeyeOpenApiError("Не задано email/пароль (DEYE_EMAIL/DEYE_PASSWORD)")
+        # Формат за офіційним прикладом Deye: appSecret, email, companyId, password.
+        # companyId="0" -> персональний токен (без companyId повертається той самий).
         payload = {
             "appSecret": self.s.deye_openapi_app_secret,
-            "email": self.s.deye_openapi_email,
-            "password": _sha256(self.s.deye_openapi_password),
-            "grantType": "password",
+            "email": email,
+            "companyId": "0",
+            "password": _sha256(password),
         }
         data = await self._post("/v1.0/account/token", payload, auth=False, params=params)
         token = data.get("accessToken") or data.get("access_token")
@@ -98,28 +106,63 @@ class DeyeOpenApiSource(InverterSource):
         station_id = await self._ensure_station()
         rt = await self._post("/v1.0/station/latest", {"stationId": station_id})
 
-        def num(*keys: str) -> float:
-            for k in keys:
-                v = rt.get(k)
-                if v is not None:
-                    try:
-                        return float(v)
-                    except (TypeError, ValueError):
-                        pass
-            return 0.0
+        def val(key: str) -> Optional[float]:
+            v = rt.get(key)
+            if v is None:
+                return None
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
 
-        grid_voltage = num("gridVoltage") or None
-        grid_present = (grid_voltage or 0) > 150 if grid_voltage else abs(num("gridPower")) > 15
+        pv_power = val("generationPower") or 0.0
+        load_power = val("consumptionPower") or 0.0
+        soc_raw = rt.get("batterySOC", rt.get("batterySoc"))
+        battery_soc = float(soc_raw) if soc_raw is not None else 0.0
+
+        # потужність батареї: batteryPower (+розряд / -заряд); якщо 0 —
+        # відновлюємо з chargePower/dischargePower.
+        battery_power = val("batteryPower") or 0.0
+        charge = val("chargePower") or 0.0
+        discharge = val("dischargePower") or 0.0
+        if battery_power == 0.0 and (charge or discharge):
+            battery_power = discharge - charge
+
+        # мережа: wirePower (нетто на межі), інакше gridPower / purchasePower.
+        grid_nums = [v for v in (val("wirePower"), val("gridPower"), val("purchasePower"))
+                     if v is not None]
+        grid_power = grid_nums[0] if grid_nums else 0.0
+
+        # «Світло є/немає». Станційний API Deye не віддає напругу мережі, тож
+        # визначаємо за потоком на межі з мережею:
+        #   є ненульовий обмін -> мережа є; усе по нулях і батарея живить дім ->
+        #   відключення; взагалі немає даних про мережу -> ймовірне відключення.
+        if grid_nums:
+            if max(abs(x) for x in grid_nums) >= 1.0:
+                grid_present = True
+            else:
+                grid_present = not (discharge > 0 or (battery_power > 0 and load_power > 0))
+        else:
+            grid_present = False
+
+        # свіжість: якщо логер давно не звітував — вважаємо джерело offline
+        online = True
+        lut = val("lastUpdateTime")
+        if lut:
+            age = datetime.now(tz=timezone.utc).timestamp() - lut
+            if age > 900:
+                online = False
+
         return InverterSnapshot(
             ts=datetime.now(self.tz),
-            online=True,
+            online=online,
             grid_present=grid_present,
-            grid_voltage=grid_voltage,
-            pv_power=num("generationPower", "pvPower"),
-            grid_power=num("gridPower", "wirePower"),
-            battery_power=num("batteryPower"),
-            load_power=num("usePower", "consumptionPower"),
-            battery_soc=num("batterySoc", "soc"),
+            grid_voltage=None,  # недоступна у станційному API (device-ендпоінти закриті для цього app)
+            pv_power=pv_power,
+            grid_power=grid_power,
+            battery_power=battery_power,
+            load_power=load_power,
+            battery_soc=battery_soc,
             battery_capacity_kwh=self.s.battery_capacity_kwh,
             raw=rt,
         )

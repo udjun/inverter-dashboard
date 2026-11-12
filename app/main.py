@@ -18,9 +18,20 @@ from .schedule.factory import build_schedule_provider
 from .sources.factory import build_source
 from .telegram.bot import TelegramBot
 
+LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+_handlers = [logging.StreamHandler()]
+try:
+    from datetime import date
+    _fh = logging.FileHandler(LOG_DIR / f"service-{date.today().isoformat()}.log",
+                              encoding="utf-8")
+    _handlers.append(_fh)
+except Exception:  # noqa: BLE001
+    pass
 logging.basicConfig(
     level=getattr(logging, get_settings().log_level.upper(), logging.INFO),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    handlers=_handlers,
 )
 log = logging.getLogger("main")
 
