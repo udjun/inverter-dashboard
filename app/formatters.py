@@ -25,8 +25,10 @@ def usable_energy_kwh(snap: InverterSnapshot, min_soc: int = 10) -> Optional[flo
 def battery_runtime_hours(snap: InverterSnapshot, min_soc: int = 10) -> Optional[float]:
     """На скільки вистачить батареї (до резерву) за поточного споживання (год)."""
     usable = usable_energy_kwh(snap, min_soc)
-    # При дуже малому споживанні оцінка не має сенсу (прямує в нескінченність).
-    if usable is None or snap.load_power < 50:
+    # При майже нульовому споживанні оцінка прямує в нескінченність; верхня межа
+    # все одно обрізається до 99 год нижче, тож поріг тримаємо низьким (20 Вт),
+    # щоб за легкого навантаження показник не зникав.
+    if usable is None or snap.load_power < 20:
         return None
     hours = usable / (snap.load_power / 1000.0)
     return round(min(hours, 99.0), 1)

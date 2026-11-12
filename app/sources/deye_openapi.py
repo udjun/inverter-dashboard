@@ -132,11 +132,16 @@ class DeyeOpenApiSource(InverterSource):
             return None
 
         pv_power = f("TotalDCInputPower") or 0.0
-        load_power = f("TotalConsumptionPower")
-        if load_power is None:
-            load_power = f("UPSLoadPower") or 0.0
         grid_power = f("TotalGridPower") or 0.0        # >0 — споживання з мережі
         battery_power = f("BatteryPower") or 0.0       # >0 — розряд, <0 — заряд
+        # Споживання дому. Частина інверторів Deye не віддає його через OpenAPI
+        # напряму (TotalConsumptionPower/UPSLoadPower = 0 або відсутнє). Тоді
+        # рахуємо з балансу потужностей: дім = сонце + мережа(імпорт) + батарея(розряд).
+        load_direct = f("TotalConsumptionPower", "UPSLoadPower")
+        if load_direct and load_direct > 0:
+            load_power = load_direct
+        else:
+            load_power = max(0.0, pv_power + grid_power + battery_power)
         battery_soc = f("SOC", "BMSSOC") or 0.0
         grid_voltage = f("GridVoltageL1L2", "ACVoltageRUA")
         grid_frequency = f("GridFrequency", "ACOutputFrequencyR")
