@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
@@ -11,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db
 from .config import get_settings
-from .formatters import battery_runtime_hours, schedule_text, status_text
+from .formatters import (battery_runtime_hours, schedule_text, status_text,
+                         usable_energy_kwh)
 from .notify_engine import NotifyEngine
 from .polling import Poller
 from .schedule.factory import build_schedule_provider
@@ -105,19 +107,27 @@ async def api_state():
     s = get_settings()
     snap = state.poller.latest
     online = snap is not None and snap.online and state.poller.latest_error is None
+    from datetime import datetime
+    now = datetime.now(ZoneInfo(s.timezone))
     data = {
         "source": s.data_source,
         "online": online,
         "error": state.poller.latest_error,
         "poll_interval": s.poll_interval_seconds,
         "telegram_enabled": state.telegram.enabled,
+        "address": s.site_address,
+        "server_time": now.isoformat(),
+        "battery_min_soc": s.battery_min_soc,
+        "rated_power": (snap.rated_power if snap and snap.rated_power
+                        else s.inverter_rated_power_w),
         "light": {
             "present": bool(snap.grid_present) if snap else None,
             "duration": state.engine.get_light_duration(),
             "voltage": snap.grid_voltage if snap else None,
         },
         "snapshot": snap.to_dict() if snap else None,
-        "battery_runtime_h": battery_runtime_hours(snap) if snap else None,
+        "battery_runtime_h": battery_runtime_hours(snap, s.battery_min_soc) if snap else None,
+        "usable_energy_kwh": usable_energy_kwh(snap, s.battery_min_soc) if snap else None,
     }
     return JSONResponse(data)
 

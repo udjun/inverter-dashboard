@@ -47,6 +47,7 @@ class DeyeOpenApiSource(InverterSource):
         self._token: Optional[str] = None
         self._token_exp: float = 0.0
         self._station_id: Optional[str] = settings.deye_openapi_station_id or None
+        self._device_sn: Optional[str] = None
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -92,77 +93,93 @@ class DeyeOpenApiSource(InverterSource):
         expires_in = int(data.get("expiresIn") or data.get("expires_in") or 5184000)
         self._token_exp = time.time() + max(60, min(expires_in, 86400) - 120)
 
-    async def _ensure_station(self) -> str:
-        if self._station_id:
-            return self._station_id
-        data = await self._post("/v1.0/station/list", {"page": 1, "size": 10})
-        stations = data.get("stationList") or data.get("list") or []
-        if not stations:
-            raise DeyeOpenApiError("OpenAPI: немає станцій")
-        self._station_id = str(stations[0].get("id"))
-        return self._station_id
+    async def _ensure_device(self) -> str:
+        """Знайти serial інвертора через station/listWithDevice (кешується)."""
+        if self._device_sn:
+            return self._device_sn
+        data = await self._post("/v1.0/station/listWithDevice",
+                                {"page": 1, "size": 10, "deviceType": "INVERTER"})
+        for st in (data.get("stationList") or data.get("list") or []):
+            for d in (st.get("deviceListItems") or st.get("deviceList") or []):
+                sn = d.get("deviceSn") or d.get("sn")
+                if sn:
+                    self._device_sn = str(sn)
+                    log.info("Deye OpenAPI: інвертор %s", self._device_sn)
+                    return self._device_sn
+        raise DeyeOpenApiError("Не знайдено інвертора на акаунті")
 
     async def fetch(self) -> InverterSnapshot:
-        station_id = await self._ensure_station()
-        rt = await self._post("/v1.0/station/latest", {"stationId": station_id})
+        sn = await self._ensure_device()
+        resp = await self._post("/v1.0/device/latest", {"deviceList": [sn]})
+        devs = resp.get("deviceDataList") or []
+        if not devs:
+            raise DeyeOpenApiError("Порожня відповідь device/latest")
+        dev = devs[0]
+        data: Dict[str, Any] = {}
+        for item in dev.get("dataList", []):
+            k = item.get("key")
+            if k is not None:
+                data[k] = item.get("value")
 
-        def val(key: str) -> Optional[float]:
-            v = rt.get(key)
-            if v is None:
-                return None
-            try:
-                return float(v)
-            except (TypeError, ValueError):
-                return None
+        def f(*keys: str) -> Optional[float]:
+            for k in keys:
+                v = data.get(k)
+                if v not in (None, ""):
+                    try:
+                        return float(v)
+                    except (TypeError, ValueError):
+                        continue
+            return None
 
-        pv_power = val("generationPower") or 0.0
-        load_power = val("consumptionPower") or 0.0
-        soc_raw = rt.get("batterySOC", rt.get("batterySoc"))
-        battery_soc = float(soc_raw) if soc_raw is not None else 0.0
+        pv_power = f("TotalDCInputPower") or 0.0
+        load_power = f("TotalConsumptionPower")
+        if load_power is None:
+            load_power = f("UPSLoadPower") or 0.0
+        grid_power = f("TotalGridPower") or 0.0        # >0 — споживання з мережі
+        battery_power = f("BatteryPower") or 0.0       # >0 — розряд, <0 — заряд
+        battery_soc = f("SOC", "BMSSOC") or 0.0
+        grid_voltage = f("GridVoltageL1L2", "ACVoltageRUA")
+        grid_frequency = f("GridFrequency", "ACOutputFrequencyR")
+        battery_voltage = f("BatteryVoltage")
+        bms_voltage = f("BMSVoltage")
+        inverter_temp = f("DC Temperature", "AC Temperature")
+        battery_temp = f("Temperature- Battery", "BMSTemperature")
+        rated_power = f("RatedPower") or self.s.inverter_rated_power_w
 
-        # потужність батареї: batteryPower (+розряд / -заряд); якщо 0 —
-        # відновлюємо з chargePower/dischargePower.
-        battery_power = val("batteryPower") or 0.0
-        charge = val("chargePower") or 0.0
-        discharge = val("dischargePower") or 0.0
-        if battery_power == 0.0 and (charge or discharge):
-            battery_power = discharge - charge
-
-        # мережа: wirePower (нетто на межі), інакше gridPower / purchasePower.
-        grid_nums = [v for v in (val("wirePower"), val("gridPower"), val("purchasePower"))
-                     if v is not None]
-        grid_power = grid_nums[0] if grid_nums else 0.0
-
-        # «Світло є/немає». Станційний API Deye не віддає напругу мережі, тож
-        # визначаємо за потоком на межі з мережею:
-        #   є ненульовий обмін -> мережа є; усе по нулях і батарея живить дім ->
-        #   відключення; взагалі немає даних про мережу -> ймовірне відключення.
-        if grid_nums:
-            if max(abs(x) for x in grid_nums) >= 1.0:
-                grid_present = True
-            else:
-                grid_present = not (discharge > 0 or (battery_power > 0 and load_power > 0))
+        # «Світло є/немає»: надійно — за реле мережі; інакше за напругою.
+        relay = str(data.get("GridRelayStatus") or "").strip().lower()
+        if relay:
+            grid_present = relay in ("pull-in", "pullin", "closed", "on", "1", "connected")
+        elif grid_voltage is not None:
+            grid_present = grid_voltage > 150
         else:
-            grid_present = False
+            grid_present = abs(grid_power) > 1
 
-        # свіжість: якщо логер давно не звітував — вважаємо джерело offline
-        online = True
-        lut = val("lastUpdateTime")
-        if lut:
-            age = datetime.now(tz=timezone.utc).timestamp() - lut
-            if age > 900:
-                online = False
+        online = dev.get("deviceState", 1) == 1
+        ct = dev.get("collectionTime")
+        if ct:
+            try:
+                if datetime.now(tz=timezone.utc).timestamp() - float(ct) > 900:
+                    online = False
+            except (TypeError, ValueError):
+                pass
 
         return InverterSnapshot(
             ts=datetime.now(self.tz),
             online=online,
             grid_present=grid_present,
-            grid_voltage=None,  # недоступна у станційному API (device-ендпоінти закриті для цього app)
+            grid_voltage=grid_voltage,
             pv_power=pv_power,
             grid_power=grid_power,
             battery_power=battery_power,
             load_power=load_power,
             battery_soc=battery_soc,
             battery_capacity_kwh=self.s.battery_capacity_kwh,
-            raw=rt,
+            grid_frequency=grid_frequency,
+            inverter_temp=inverter_temp,
+            battery_temp=battery_temp,
+            battery_voltage=battery_voltage,
+            bms_voltage=bms_voltage,
+            rated_power=rated_power,
+            raw=data,
         )

@@ -2,84 +2,107 @@
 <html lang="uk">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Моніторинг інвертора Deye</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <h1>⚡ Моніторинг інвертора Deye</h1>
+    <div class="brand">
+      <div class="logo">⚡</div>
+      <div>
+        <h1>Моніторинг інвертора</h1>
+        <div class="subhead"><span id="date">—</span> · <span id="address">—</span></div>
+      </div>
+    </div>
     <div class="meta">
       <span id="source-badge" class="badge">джерело: —</span>
       <span id="tg-badge" class="badge">Telegram: —</span>
-      <span id="updated" class="muted">оновлення кожні 60 с</span>
     </div>
   </header>
 
-  <main class="grid">
-    <!-- Світло -->
-    <section id="light-card" class="card light">
-      <div class="light-main">
-        <div id="light-state" class="light-state">—</div>
-        <div id="light-duration" class="light-duration muted"></div>
-      </div>
-      <div class="light-sub">
-        <div><span class="label">Напруга мережі</span><span id="voltage" class="val">—</span></div>
-        <div><span class="label">Споживання</span><span id="load" class="val">—</span></div>
-      </div>
-    </section>
-
-    <!-- Батарея -->
-    <section class="card battery">
-      <h2>Батарея</h2>
-      <div class="battery-wrap">
-        <div class="battery-visual"><div id="battery-fill" class="battery-fill"></div>
-          <span id="battery-soc" class="battery-soc">—</span></div>
-        <div class="battery-info">
-          <div><span class="label">Енергія</span><span id="battery-kwh" class="val">—</span></div>
-          <div><span class="label">Потужність</span><span id="battery-power" class="val">—</span></div>
-          <div><span class="label">Вистачить на</span><span id="battery-runtime" class="val">—</span></div>
+  <main class="wrap">
+    <!-- Банер стану світла -->
+    <section id="light-banner" class="light-banner">
+      <div class="lb-left">
+        <span id="light-dot" class="lb-dot"></span>
+        <div>
+          <div id="light-state" class="lb-state">—</div>
+          <div id="light-duration" class="lb-sub muted"></div>
         </div>
       </div>
-    </section>
-
-    <!-- Потоки енергії -->
-    <section class="card flows">
-      <h2>Потоки енергії</h2>
-      <div class="flow-diagram">
-        <div class="flow-node sun"><div class="ic">☀️</div><div class="nm">Сонце</div>
-          <div id="flow-pv" class="pw">—</div></div>
-        <div class="flow-node grid"><div class="ic">🏭</div><div class="nm">Мережа</div>
-          <div id="flow-grid" class="pw">—</div></div>
-        <div class="flow-node house"><div class="ic">🏠</div><div class="nm">Будинок</div>
-          <div id="flow-load" class="pw">—</div></div>
-        <div class="flow-node batt"><div class="ic">🔋</div><div class="nm">Батарея</div>
-          <div id="flow-batt" class="pw">—</div></div>
+      <div class="lb-right">
+        <div class="lb-metric"><span class="muted">Напруга мережі</span><b id="lb-voltage">—</b></div>
+        <div class="lb-metric"><span class="muted">Частота</span><b id="lb-freq">—</b></div>
       </div>
     </section>
 
-    <!-- Графік відключень -->
-    <section class="card schedule">
-      <h2>Графік відключень <span id="queue-label" class="muted"></span></h2>
-      <div id="schedule-meta" class="muted small"></div>
-      <div id="schedule-days"></div>
-      <div class="legend">
-        <span><i class="sw on"></i>світло є</span>
-        <span><i class="sw off"></i>відключення</span>
-        <span><i class="sw maybe"></i>можливо</span>
-        <span><i class="sw half"></i>пів години</span>
+    <div class="grid">
+      <!-- Потоки енергії -->
+      <section class="card flows">
+        <h2>Енергія зараз</h2>
+        <div id="flow-wrap" class="flow-wrap"></div>
+      </section>
+
+      <!-- Батарея -->
+      <section class="card battery">
+        <h2>Батарея</h2>
+        <div class="bat-ring-wrap">
+          <svg id="bat-ring" viewBox="0 0 120 120" class="bat-ring" aria-hidden="true"></svg>
+          <div class="bat-center">
+            <div id="bat-soc" class="bat-soc">—</div>
+            <div class="muted small">заряд</div>
+          </div>
+        </div>
+        <div class="bat-info">
+          <div><span class="muted">Енергія</span><b id="bat-kwh">—</b></div>
+          <div><span class="muted">Доступно (понад <span id="bat-reserve">10</span>%)</span><b id="bat-usable">—</b></div>
+          <div><span class="muted">Потужність</span><b id="bat-power">—</b></div>
+          <div><span class="muted">Вистачить на</span><b id="bat-runtime">—</b></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Стан системи -->
+    <section class="card status">
+      <div class="status-head">
+        <h2>Стан системи</h2>
+        <span id="status-overall" class="pill ok">✓ Усе в нормі</span>
       </div>
+      <div id="status-tiles" class="status-tiles"></div>
     </section>
 
-    <!-- Історія -->
-    <section class="card history">
-      <h2>Історія за добу</h2>
-      <canvas id="history-canvas" height="200"></canvas>
-      <div class="legend">
-        <span><i class="sw line-soc"></i>заряд, %</span>
-        <span><i class="sw off"></i>відключення</span>
-      </div>
-    </section>
+    <div class="grid">
+      <!-- Графік відключень -->
+      <section class="card schedule">
+        <h2>Графік відключень <span id="queue-label" class="muted"></span></h2>
+        <div id="schedule-meta" class="muted small"></div>
+        <div id="schedule-days"></div>
+        <div class="legend">
+          <span><i class="sw on"></i>світло є</span>
+          <span><i class="sw off"></i>відключення</span>
+          <span><i class="sw maybe"></i>можливо</span>
+          <span><i class="sw half"></i>пів години</span>
+        </div>
+      </section>
+
+      <!-- Історія -->
+      <section class="card history">
+        <div class="hist-head">
+          <h2>Історія</h2>
+          <div class="seg" id="hist-seg">
+            <button data-h="24" class="active">Доба</button>
+            <button data-h="168">Тиждень</button>
+            <button data-h="720">Місяць</button>
+          </div>
+        </div>
+        <canvas id="history-canvas" height="210"></canvas>
+        <div class="legend">
+          <span><i class="sw line-soc"></i>заряд, %</span>
+          <span><i class="sw off"></i>відключення</span>
+        </div>
+      </section>
+    </div>
 
     <!-- Дії -->
     <section class="card actions">
@@ -90,8 +113,7 @@
   </main>
 
   <footer class="muted small">
-    Локальний сервіс · дані оновлюються автоматично ·
-    <span id="last-poll"></span>
+    Локальний сервіс · оновлення кожні 60 с · <span id="last-poll"></span>
   </footer>
 
   <script src="/static/app.js"></script>

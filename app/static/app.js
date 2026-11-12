@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const W = (w) => (w == null ? "—" : `${Math.round(w)} Вт`);
+let histHours = 24;
 
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
@@ -9,87 +10,192 @@ async function getJSON(url, opts) {
   return r.json();
 }
 
-function renderState(d) {
-  // бейджі
+/* ---------------- header ---------------- */
+function renderHeader(d) {
+  const now = new Date(d.server_time || Date.now());
+  $("date").textContent = now.toLocaleDateString("uk-UA",
+    { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+    ", " + now.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+  $("address").textContent = d.address || "";
   $("source-badge").textContent = "джерело: " + d.source;
+  $("source-badge").className = "badge " + (d.online ? "ok" : "bad");
   const tg = $("tg-badge");
   tg.textContent = "Telegram: " + (d.telegram_enabled ? "увімкнено" : "вимкнено");
   tg.className = "badge " + (d.telegram_enabled ? "ok" : "");
-  const src = $("source-badge");
-  src.className = "badge " + (d.online ? "ok" : "bad");
+}
 
-  const card = $("light-card");
-  const st = $("light-state");
+/* ---------------- light banner ---------------- */
+function renderLight(d) {
+  const st = $("light-state"), dot = $("light-dot");
   if (d.light.present === null) {
-    st.textContent = "немає даних"; st.className = "light-state";
+    st.textContent = "Немає даних"; st.className = "lb-state"; dot.className = "lb-dot";
   } else if (d.light.present) {
-    st.textContent = "СВІТЛО Є"; st.className = "light-state on";
+    st.textContent = "Світло є"; st.className = "lb-state on"; dot.className = "lb-dot on";
   } else {
-    st.textContent = "СВІТЛА НЕМАЄ"; st.className = "light-state off";
+    st.textContent = "Світла немає"; st.className = "lb-state off"; dot.className = "lb-dot off";
   }
   $("light-duration").textContent = d.light.duration ? "вже " + d.light.duration : "";
-  $("voltage").textContent = d.light.voltage != null ? `${Math.round(d.light.voltage)} В` : "—";
-
+  $("lb-voltage").textContent = d.light.voltage != null ? `${Math.round(d.light.voltage)} В` : "—";
   const s = d.snapshot;
-  if (!s) return;
-  $("load").textContent = W(s.load_power);
+  $("lb-freq").textContent = s && s.grid_frequency != null ? `${s.grid_frequency.toFixed(2)} Гц` : "—";
+}
 
-  // батарея
+/* ---------------- energy flow (animated) ---------------- */
+function node(x, y, icon, label, valText, valColor, active) {
+  const w = 120, h = 78;
+  return `
+    <rect class="fl-node-box ${active ? "active" : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>
+    <text class="fl-ic" x="${x + 16}" y="${y + 32}">${icon}</text>
+    <text class="fl-label" x="${x + 44}" y="${y + 28}">${label}</text>
+    <text class="fl-val" x="${x + 44}" y="${y + 52}" fill="${valColor || "var(--text)"}">${valText}</text>`;
+}
+
+function dots(pathId, color, dir, active) {
+  if (!active) return "";
+  let s = "";
+  for (let i = 0; i < 3; i++) {
+    s += `<circle r="4.5" fill="${color}">
+      <animateMotion dur="2s" begin="-${(i * 0.66).toFixed(2)}s" repeatCount="indefinite"
+        keyPoints="${dir}" keyTimes="0;1" calcMode="linear">
+        <mpath href="#${pathId}"/></animateMotion></circle>`;
+  }
+  return s;
+}
+
+function renderFlow(d) {
+  const s = d.snapshot;
+  if (!s) { $("flow-wrap").innerHTML = '<p class="muted">Немає даних</p>'; return; }
+  const pv = s.pv_power || 0, gp = s.grid_power || 0, bp = s.battery_power || 0, load = s.load_power || 0;
+  const present = d.light.present;
+
+  const pvAct = pv > 20;
+  const gridAct = present && Math.abs(gp) > 10;
+  const battAct = Math.abs(bp) > 5;
+  const houseAct = load > 10;
+
+  const gridVal = gp === 0 ? "—" : (gp > 0 ? "↓ " : "↑ ") + W(Math.abs(gp));
+  const battVal = bp === 0 ? "спокій" : (bp > 0 ? "↑ " : "↓ ") + W(Math.abs(bp));
+
+  const svg = `
+  <svg viewBox="0 0 680 440" role="img">
+    <path id="p-sun"   class="fl-line ${pvAct ? "active" : ""}"   d="M80,106 V200 H250"/>
+    <path id="p-grid"  class="fl-line ${gridAct ? "active" : ""}" d="M600,106 V200 H430"/>
+    <path id="p-batt"  class="fl-line ${battAct ? "active" : ""}" d="M80,334 V240 H250"/>
+    <path id="p-house" class="fl-line ${houseAct ? "active" : ""}" d="M600,334 V240 H430"/>
+
+    ${dots("p-sun", "var(--yellow)", "0;1", pvAct)}
+    ${dots("p-grid", "var(--accent)", gp >= 0 ? "0;1" : "1;0", gridAct)}
+    ${dots("p-batt", bp > 0 ? "var(--orange)" : "var(--green)", bp > 0 ? "0;1" : "1;0", battAct)}
+    ${dots("p-house", "var(--teal)", "1;0", houseAct)}
+
+    ${node(20, 28, "☀️", "Сонце", W(pv), "var(--yellow)", pvAct)}
+    ${node(540, 28, "🏭", "Мережа", gridVal, present ? "var(--accent)" : "var(--muted)", gridAct)}
+    ${node(20, 334, "🔋", "Батарея", battVal, bp > 0 ? "var(--orange)" : "var(--green)", battAct)}
+    ${node(540, 334, "🏠", "Будинок", W(load), "var(--teal)", houseAct)}
+
+    <rect class="fl-inv-box" x="250" y="168" width="180" height="104" rx="16"/>
+    <text x="340" y="200" text-anchor="middle" fill="var(--accent)" font-size="26">⚡</text>
+    <text x="340" y="228" text-anchor="middle" fill="var(--text)" font-size="15" font-weight="700">ІНВЕРТОР</text>
+    <text x="340" y="252" text-anchor="middle" fill="var(--muted)" font-size="14">${Math.round(s.battery_soc)}% батарея</text>
+  </svg>`;
+  $("flow-wrap").innerHTML = svg;
+}
+
+/* ---------------- battery ring ---------------- */
+function renderBattery(d) {
+  const s = d.snapshot; if (!s) return;
   const soc = Math.max(0, Math.min(100, s.battery_soc || 0));
-  $("battery-fill").style.width = soc + "%";
-  $("battery-fill").style.background = soc <= 15
-    ? "linear-gradient(90deg,#a11,#ff4d4f)"
-    : soc <= 30 ? "linear-gradient(90deg,#b8860b,#f5c542)"
-    : "linear-gradient(90deg,#2e9e4a,#35c759)";
-  $("battery-soc").textContent = Math.round(soc) + "%";
-  $("battery-kwh").textContent = s.battery_energy_kwh != null ? s.battery_energy_kwh + " кВт·год" : "—";
+  const reserve = d.battery_min_soc || 10;
+  const R = 52, C = 2 * Math.PI * R, cx = 60, cy = 60;
+  const color = soc <= 15 ? "var(--red)" : soc <= 30 ? "var(--yellow)" : "var(--green)";
+  const dash = (C * soc / 100).toFixed(1);
+  // маркер резерву
+  const a = (reserve / 100) * 2 * Math.PI;
+  const mx = cx + R * Math.cos(a), my = cy + R * Math.sin(a);
+  $("bat-ring").innerHTML = `
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--border)" stroke-width="12"/>
+    <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${color}" stroke-width="12"
+      stroke-linecap="round" stroke-dasharray="${dash} ${(C - dash).toFixed(1)}"/>
+    <circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="4" fill="var(--red)"/>`;
+  $("bat-soc").textContent = Math.round(soc) + "%";
+  $("bat-reserve").textContent = reserve;
+  $("bat-kwh").textContent = s.battery_energy_kwh != null ? s.battery_energy_kwh + " кВт·год" : "—";
+  $("bat-usable").textContent = d.usable_energy_kwh != null ? d.usable_energy_kwh + " кВт·год" : "—";
   const bp = s.battery_power || 0;
-  $("battery-power").textContent = bp === 0 ? "спокій" : (bp > 0 ? "розряд " : "заряд ") + W(Math.abs(bp));
-  $("battery-runtime").textContent = d.battery_runtime_h != null ? d.battery_runtime_h + " год" : "—";
-
-  // потоки
-  $("flow-pv").textContent = W(s.pv_power);
-  $("flow-load").textContent = W(s.load_power);
-  const g = $("flow-grid"), gp = s.grid_power || 0;
-  g.textContent = gp === 0 ? "—" : (gp > 0 ? "↓ " : "↑ ") + W(Math.abs(gp));
-  g.className = "pw " + (gp > 0 ? "import" : gp < 0 ? "export" : "");
-  const b = $("flow-batt");
-  b.textContent = bp === 0 ? "—" : (bp > 0 ? "↑ " : "↓ ") + W(Math.abs(bp));
-  b.className = "pw " + (bp > 0 ? "discharge" : bp < 0 ? "charge" : "");
-
-  document.querySelector(".flow-node.sun").classList.toggle("active", (s.pv_power || 0) > 20);
-  document.querySelector(".flow-node.grid").classList.toggle("active", gp !== 0 && d.light.present);
-  document.querySelector(".flow-node.batt").classList.toggle("active", bp !== 0);
-
-  $("last-poll").textContent = "останнє опитування: " + new Date(s.ts).toLocaleTimeString("uk-UA");
+  $("bat-power").textContent = bp === 0 ? "спокій" : (bp > 0 ? "розряд " : "заряд ") + W(Math.abs(bp));
+  $("bat-runtime").textContent = d.battery_runtime_h != null ? d.battery_runtime_h + " год" : "—";
 }
 
+/* ---------------- system status ---------------- */
+function tile(name, valHtml, note, level) {
+  return `<div class="st-tile">
+    <div class="st-top"><span class="st-name">${name}</span><span class="st-dot ${level}"></span></div>
+    <div class="st-val">${valHtml}</div><div class="st-note">${note}</div></div>`;
+}
+function lvlRange(v, lo, hi, warnPad) {
+  if (v == null) return "off";
+  if (v >= lo && v <= hi) return "ok";
+  if (warnPad && v >= lo - warnPad && v <= hi + warnPad) return "warn";
+  return "bad";
+}
+function renderStatus(d) {
+  const s = d.snapshot; const el = $("status-tiles");
+  if (!s) { el.innerHTML = '<p class="muted">Немає даних</p>'; return; }
+  const rated = d.rated_power || 6000;
+  const loadPct = Math.round((s.load_power || 0) / rated * 100);
+  const loadLvl = loadPct < 80 ? "ok" : loadPct < 100 ? "warn" : "bad";
+  const invLvl = lvlRange(s.inverter_temp, -10, 55, 15);
+  const batTLvl = lvlRange(s.battery_temp, 0, 45, 10);
+  const vLvl = d.light.present ? lvlRange(s.grid_voltage, 207, 253, 15) : "off";
+  const fLvl = d.light.present ? lvlRange(s.grid_frequency, 49.5, 50.5, 0.5) : "off";
+  const accLvl = lvlRange(s.battery_voltage, 44, 58, 3);
+
+  const num = (v, dp = 0) => (v == null ? "—" : v.toFixed(dp));
+  const tiles = [
+    tile("Навантаження", `${loadPct}<span class="u">%</span>`, `з ${(rated / 1000).toFixed(0)} кВт інвертора`, loadLvl),
+    tile("Інвертор", `${num(s.inverter_temp)}<span class="u">°C</span>`,
+      invLvl === "ok" ? "температура в нормі" : "перевірте охолодження", invLvl),
+    tile("Батарея", `${num(s.battery_temp)}<span class="u">°C</span>`,
+      batTLvl === "ok" ? "температура в нормі" : "поза нормою", batTLvl),
+    tile("Напруга мережі", `${num(s.grid_voltage)}<span class="u">В</span>`,
+      d.light.present ? "норма 207–253 В" : "немає мережі", vLvl),
+    tile("Частота", `${num(s.grid_frequency, 2)}<span class="u">Гц</span>`,
+      d.light.present ? "норма 49.5–50.5" : "немає мережі", fLvl),
+    tile("Акумулятор", `${num(s.battery_voltage, 1)}<span class="u">В</span>`,
+      s.bms_voltage != null ? `BMS: ${s.bms_voltage.toFixed(1)} В` : "", accLvl),
+  ];
+  el.innerHTML = tiles.join("");
+
+  const levels = [loadLvl, invLvl, batTLvl, vLvl, fLvl, accLvl];
+  const pill = $("status-overall");
+  if (levels.includes("bad")) { pill.className = "pill bad"; pill.textContent = "⚠ Є відхилення"; }
+  else if (levels.includes("warn")) { pill.className = "pill warn"; pill.textContent = "⚠ Увага"; }
+  else { pill.className = "pill ok"; pill.textContent = "✓ Усе в нормі"; }
+}
+
+/* ---------------- schedule ---------------- */
 function slotClass(st) {
-  if (st === "yes") return "on";
-  if (st === "no") return "off";
-  if (st === "first" || st === "second") return "half";
-  return "maybe";
+  if (st === "yes") return "on"; if (st === "no") return "off";
+  if (st === "first" || st === "second") return "half"; return "maybe";
 }
-
+function statusText(st) {
+  return ({ yes: "світло є", no: "відключення", maybe: "можливо відключення",
+    first: "немає перші 30 хв", second: "немає другі 30 хв",
+    mfirst: "можливо перші 30 хв", msecond: "можливо другі 30 хв" })[st] || st;
+}
 function renderSchedule(d) {
   $("queue-label").textContent = d.queue ? "· черга " + d.queue : "";
-  const meta = $("schedule-meta");
-  let m = [];
+  const m = [];
   if (d.dtek_updated) m.push("дані ДТЕК від " + d.dtek_updated);
   if (d.stale) m.push("⚠️ можливо застарілі");
   if (d.error) m.push("⚠️ " + d.error);
-  meta.textContent = m.join(" · ");
-
-  const wrap = $("schedule-days");
-  wrap.innerHTML = "";
+  $("schedule-meta").textContent = m.join(" · ");
+  const wrap = $("schedule-days"); wrap.innerHTML = "";
   (d.days || []).forEach((day) => {
-    const div = document.createElement("div");
-    div.className = "sched-day";
-    const bar = day.slots.map((s) =>
-      `<div class="slot ${slotClass(s.status)}" title="${s.start}–${s.end}: ${statusText(s.status)}"></div>`
-    ).join("");
-    const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) =>
-      `<span>${String(h).padStart(2, "0")}</span>`).join("");
+    const bar = day.slots.map((x) =>
+      `<div class="slot ${slotClass(x.status)}" title="${x.start}–${x.end}: ${statusText(x.status)}"></div>`).join("");
+    const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<span>${String(h).padStart(2, "0")}</span>`).join("");
+    const div = document.createElement("div"); div.className = "sched-day";
     div.innerHTML = `<div class="day-title">${day.label} <span class="muted small">(${day.date})</span></div>
       <div class="sched-bar">${bar}</div><div class="sched-hours">${hours}</div>`;
     wrap.appendChild(div);
@@ -97,72 +203,65 @@ function renderSchedule(d) {
   if (!(d.days || []).length) wrap.innerHTML = '<div class="muted">Графік недоступний.</div>';
 }
 
-function statusText(st) {
-  return ({ yes: "світло є", no: "відключення", maybe: "можливо відключення",
-    first: "немає перші 30 хв", second: "немає другі 30 хв",
-    mfirst: "можливо перші 30 хв", msecond: "можливо другі 30 хв" })[st] || st;
-}
-
+/* ---------------- history ---------------- */
 function renderHistory(rows) {
   const cv = $("history-canvas");
-  const dpr = window.devicePixelRatio || 1;
-  const w = cv.clientWidth, h = 200;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = 210;
   cv.width = w * dpr; cv.height = h * dpr;
-  const ctx = cv.getContext("2d");
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, w, h);
-  if (!rows.length) {
-    ctx.fillStyle = "#8b97a7"; ctx.font = "14px sans-serif";
-    ctx.fillText("Дані накопичуються...", 10, 24); return;
-  }
-  const padL = 34, padB = 20, padT = 10, padR = 10;
-  const plotW = w - padL - padR, plotH = h - padT - padB;
-  const t0 = new Date(rows[0].ts).getTime();
-  const t1 = new Date(rows[rows.length - 1].ts).getTime();
+  const ctx = cv.getContext("2d"); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
+  if (!rows.length) { ctx.fillStyle = "#8a97a8"; ctx.font = "14px sans-serif";
+    ctx.fillText("Дані накопичуються...", 10, 24); return; }
+  const padL = 34, padB = 20, padT = 10, padR = 10, plotW = w - padL - padR, plotH = h - padT - padB;
+  const t0 = new Date(rows[0].ts).getTime(), t1 = new Date(rows[rows.length - 1].ts).getTime();
   const span = Math.max(1, t1 - t0);
   const x = (ts) => padL + ((new Date(ts).getTime() - t0) / span) * plotW;
   const y = (v) => padT + (1 - v / 100) * plotH;
-
-  // смуги відключень
   ctx.fillStyle = "rgba(255,77,79,.22)";
-  for (let i = 0; i < rows.length; i++) {
-    if (!rows[i].grid_present) {
-      const xa = x(rows[i].ts);
-      const xb = i + 1 < rows.length ? x(rows[i + 1].ts) : xa + 2;
-      ctx.fillRect(xa, padT, Math.max(1, xb - xa), plotH);
-    }
+  for (let i = 0; i < rows.length; i++) if (!rows[i].grid_present) {
+    const xa = x(rows[i].ts), xb = i + 1 < rows.length ? x(rows[i + 1].ts) : xa + 2;
+    ctx.fillRect(xa, padT, Math.max(1, xb - xa), plotH);
   }
-  // сітка
-  ctx.strokeStyle = "#2a3240"; ctx.fillStyle = "#8b97a7"; ctx.font = "11px sans-serif";
-  [0, 25, 50, 75, 100].forEach((v) => {
-    const yy = y(v);
+  ctx.strokeStyle = "#2a3340"; ctx.fillStyle = "#8a97a8"; ctx.font = "11px sans-serif";
+  [0, 25, 50, 75, 100].forEach((v) => { const yy = y(v);
     ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(w - padR, yy); ctx.stroke();
-    ctx.fillText(v + "%", 6, yy + 3);
-  });
-  // лінія SOC
+    ctx.fillText(v + "%", 6, yy + 3); });
   ctx.strokeStyle = "#3fb6ff"; ctx.lineWidth = 2; ctx.beginPath();
-  rows.forEach((r, i) => {
-    const xx = x(r.ts), yy = y(Math.max(0, Math.min(100, r.battery_soc || 0)));
-    i ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy);
-  });
+  rows.forEach((r, i) => { const xx = x(r.ts), yy = y(Math.max(0, Math.min(100, r.battery_soc || 0)));
+    i ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); });
   ctx.stroke();
-  // підписи часу
-  ctx.fillStyle = "#8b97a7";
-  ctx.fillText(new Date(t0).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" }), padL, h - 6);
-  ctx.fillText(new Date(t1).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" }), w - padR - 34, h - 6);
+  const long = span > 36 * 3600 * 1000;
+  const fmt = (t) => long ? new Date(t).toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit" })
+    : new Date(t).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+  ctx.fillStyle = "#8a97a8"; ctx.fillText(fmt(t0), padL, h - 6);
+  ctx.fillText(fmt(t1), w - padR - 40, h - 6);
+}
+async function loadHistory() {
+  try { renderHistory((await getJSON(`/api/history?hours=${histHours}`)).rows || []); }
+  catch (e) { console.warn(e); }
 }
 
+/* ---------------- refresh ---------------- */
 async function refresh() {
-  try { renderState(await getJSON("/api/state")); } catch (e) { console.warn(e); }
+  try {
+    const d = await getJSON("/api/state");
+    renderHeader(d); renderLight(d); renderFlow(d); renderBattery(d); renderStatus(d);
+    const s = d.snapshot;
+    if (s) $("last-poll").textContent = "останнє опитування: " + new Date(s.ts).toLocaleTimeString("uk-UA");
+  } catch (e) { console.warn(e); }
   try { renderSchedule(await getJSON("/api/schedule")); } catch (e) { console.warn(e); }
-  try { renderHistory((await getJSON("/api/history?hours=24")).rows || []); } catch (e) { console.warn(e); }
+  loadHistory();
 }
+
+$("hist-seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  [...$("hist-seg").children].forEach((x) => x.classList.remove("active"));
+  b.classList.add("active"); histHours = +b.dataset.h; loadHistory();
+});
 
 $("test-btn").addEventListener("click", async () => {
   const btn = $("test-btn"), res = $("test-result");
   btn.disabled = true; res.textContent = "Надсилаю...";
-  try {
-    const d = await getJSON("/api/test-notification", { method: "POST" });
+  try { const d = await getJSON("/api/test-notification", { method: "POST" });
     res.textContent = d.message || (d.ok ? "Надіслано ✅" : "Помилка");
   } catch (e) { res.textContent = "Помилка: " + e.message; }
   finally { btn.disabled = false; }

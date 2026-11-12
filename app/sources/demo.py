@@ -66,6 +66,7 @@ class DemoSource(InverterSource):
             battery_power = max(0.0, load_power - from_pv)   # розряд (>0)
             grid_power = 0.0
 
+        batt_v = round(48.0 + soc * 0.06, 2)       # ~48..54 В
         return InverterSnapshot(
             ts=now,
             online=True,
@@ -77,5 +78,11 @@ class DemoSource(InverterSource):
             load_power=load_power,
             battery_soc=round(soc, 1),
             battery_capacity_kwh=self.capacity,
+            grid_frequency=round(50.0 + 0.05 * math.sin(now.second / 7.0), 2) if grid_present else None,
+            inverter_temp=round(26 + load_power / 220.0, 1),
+            battery_temp=round(10 + soc / 25.0, 1),
+            battery_voltage=batt_v,
+            bms_voltage=round(batt_v - 0.1, 2),
+            rated_power=self.settings.inverter_rated_power_w,
             raw={"mode": "demo"},
         )

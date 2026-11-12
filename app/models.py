@@ -26,6 +26,13 @@ class InverterSnapshot:
     load_power: float = 0.0           # Вт
     battery_soc: float = 0.0          # %
     battery_capacity_kwh: Optional[float] = None  # повна ємність, кВт·год
+    # --- Стан системи (за наявності в джерелі) ---
+    grid_frequency: Optional[float] = None    # Гц
+    inverter_temp: Optional[float] = None     # °C
+    battery_temp: Optional[float] = None      # °C
+    battery_voltage: Optional[float] = None   # В
+    bms_voltage: Optional[float] = None       # В
+    rated_power: Optional[float] = None        # Вт (номінал інвертора)
     raw: Dict[str, Any] = field(default_factory=dict)
 
     @property

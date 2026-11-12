@@ -59,7 +59,7 @@ class Poller:
         today = datetime.now().date()
         if self._last_purge != today:
             try:
-                db.purge_old(days=14)
+                db.purge_old(days=40)   # вистачає для перегляду «місяць»
             except Exception:  # noqa: BLE001
                 pass
             self._last_purge = today

@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # Номінальна ємність батареї (кВт·год). Використовується, якщо джерело не
     # повертає ємність у кВт·год напряму.
     battery_capacity_kwh: float = 5.0
+    # Мінімальний заряд, нижче якого інвертор вимикається (резерв, %).
+    battery_min_soc: int = 10
+    # Номінальна потужність інвертора (Вт) — для показника навантаження у %.
+    inverter_rated_power_w: float = 6000.0
+    # Адреса об'єкта (показується у шапці дашборда).
+    site_address: str = "с. Гатне, вул. Симоненка 18В"
 
     # --- Джерело: deye_account (неофіційний вхід у Deye/Solarman Cloud) ---
     deye_account_base_url: str = "https://api.solarmanpv.com"

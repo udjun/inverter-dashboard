@@ -14,14 +14,21 @@ _STATUS_ICONS = {
 }
 
 
-def battery_runtime_hours(snap: InverterSnapshot) -> Optional[float]:
-    """На скільки вистачить батареї за поточного споживання (год)."""
-    energy = snap.battery_energy_kwh
-    # При дуже малому споживанні оцінка не має сенсу (прямує в нескінченність).
-    if energy is None or snap.load_power < 50:
+def usable_energy_kwh(snap: InverterSnapshot, min_soc: int = 10) -> Optional[float]:
+    """Корисна енергія понад резерв (інвертор вимикається на min_soc%)."""
+    if snap.battery_capacity_kwh is None:
         return None
-    load_kw = snap.load_power / 1000.0
-    hours = energy / load_kw
+    usable = snap.battery_capacity_kwh * max(0.0, snap.battery_soc - min_soc) / 100.0
+    return round(usable, 2)
+
+
+def battery_runtime_hours(snap: InverterSnapshot, min_soc: int = 10) -> Optional[float]:
+    """На скільки вистачить батареї (до резерву) за поточного споживання (год)."""
+    usable = usable_energy_kwh(snap, min_soc)
+    # При дуже малому споживанні оцінка не має сенсу (прямує в нескінченність).
+    if usable is None or snap.load_power < 50:
+        return None
+    hours = usable / (snap.load_power / 1000.0)
     return round(min(hours, 99.0), 1)
 
 
@@ -37,10 +44,19 @@ def status_text(s: Settings, snap: Optional[InverterSnapshot],
     lines.append(f"Батарея: {snap.battery_soc:.0f}%"
                  + (f" ({snap.battery_energy_kwh} кВт·год)"
                     if snap.battery_energy_kwh is not None else ""))
-    rt = battery_runtime_hours(snap)
+    rt = battery_runtime_hours(snap, s.battery_min_soc)
     if rt is not None and not snap.grid_present:
         lines.append(f"Вистачить орієнтовно на {rt} год")
     lines.append(f"Сонце: {snap.pv_power:.0f} Вт · Дім: {snap.load_power:.0f} Вт")
+    if snap.grid_frequency is not None:
+        lines.append(f"Частота: {snap.grid_frequency:.2f} Гц")
+    if snap.inverter_temp is not None or snap.battery_temp is not None:
+        parts = []
+        if snap.inverter_temp is not None:
+            parts.append(f"інвертор {snap.inverter_temp:.0f}°C")
+        if snap.battery_temp is not None:
+            parts.append(f"батарея {snap.battery_temp:.0f}°C")
+        lines.append("Темп.: " + ", ".join(parts))
     lines.append(f"Оновлено: {snap.ts.strftime('%H:%M:%S')}")
     return "\n".join(lines)
 
