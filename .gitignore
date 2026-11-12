@@ -8,3 +8,4 @@ data.sqlite3-wal
 data.sqlite3-shm
 logs/
 *.log
+certs/

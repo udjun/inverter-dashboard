@@ -33,11 +33,11 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger `
   -Settings $settings -Principal $principal -Force | Out-Null
 Write-Host "   OK"
 
-Write-Host "2/3 Додаю правило брандмауера (TCP 8080, профіль Private)..."
+Write-Host "2/3 Додаю правило брандмауера (TCP 8080, усі профілі)..."
 Get-NetFirewallRule -DisplayName "Inverter Dashboard 8080" -ErrorAction SilentlyContinue |
   Remove-NetFirewallRule -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName "Inverter Dashboard 8080" -Direction Inbound -Action Allow `
-  -Protocol TCP -LocalPort 8080 -Profile Private | Out-Null
+  -Protocol TCP -LocalPort 8080 -Profile Any | Out-Null
 Write-Host "   OK"
 
 Write-Host "3/3 Вимикаю сплячий режим на живленні від мережі..."

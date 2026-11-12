@@ -34,6 +34,16 @@ class Settings(BaseSettings):
     # Адреса об'єкта (показується у шапці дашборда).
     site_address: str = "с. Гатне, вул. Симоненка 18В"
 
+    # --- Автентифікація (для зовнішнього доступу) ---
+    auth_enabled: bool = False
+    auth_username: str = "admin"
+    auth_password: str = ""
+
+    # --- HTTPS ---
+    ssl_enabled: bool = False
+    ssl_certfile: str = "certs/server.crt"
+    ssl_keyfile: str = "certs/server.key"
+
     # --- Джерело: deye_account (неофіційний вхід у Deye/Solarman Cloud) ---
     deye_account_base_url: str = "https://api.solarmanpv.com"
     deye_account_app_id: str = ""          # app-level appId (за потреби регіону)

@@ -6,7 +6,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI
+import base64
+import secrets
+
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -95,6 +98,28 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Deye Inverter Dashboard", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    """HTTP Basic-автентифікація для всіх маршрутів (окрім /api/health),
+    якщо AUTH_ENABLED=true та задано пароль."""
+    s = get_settings()
+    if not s.auth_enabled or not s.auth_password or request.url.path == "/api/health":
+        return await call_next(request)
+    ok = False
+    hdr = request.headers.get("Authorization", "")
+    if hdr.startswith("Basic "):
+        try:
+            user, _, pwd = base64.b64decode(hdr[6:]).decode("utf-8").partition(":")
+            ok = (secrets.compare_digest(user, s.auth_username)
+                  and secrets.compare_digest(pwd, s.auth_password))
+        except Exception:  # noqa: BLE001
+            ok = False
+    if not ok:
+        return Response(status_code=401,
+                        headers={"WWW-Authenticate": 'Basic realm="Inverter Dashboard"'})
+    return await call_next(request)
 
 
 @app.get("/")
