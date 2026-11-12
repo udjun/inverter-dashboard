@@ -38,7 +38,7 @@ def status_text(s: Settings, snap: Optional[InverterSnapshot],
                 engine: NotifyEngine, now: Optional[datetime] = None) -> str:
     if snap is None:
         return "ℹ️ Дані інвертора ще не отримані."
-    light = "💡 Світло Є" if snap.grid_present else "🔌 Світла НЕМАЄ"
+    light = "🟢 Світло Є" if snap.grid_present else "🔴 Світла НЕМАЄ"
     dur = engine.get_light_duration(now)
     lines = [f"<b>{light}</b> ({dur})"]
     if snap.grid_voltage is not None:
