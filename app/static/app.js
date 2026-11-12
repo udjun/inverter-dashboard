@@ -54,6 +54,7 @@ function renderFlow(d) {
   const s = d.snapshot;
   if (!s) { $("flow-wrap").innerHTML = '<p class="muted">Немає даних</p>'; return; }
   const pv = s.pv_power || 0, gp = s.grid_power || 0, bp = s.battery_power || 0, load = s.load_power || 0;
+  const gen = s.gen_power || 0;
   const present = d.light.present;
 
   // Шляхи намальовано від вузла до інвертора; rev=true -> рух у зворотному
@@ -63,6 +64,7 @@ function renderFlow(d) {
     { d: "M600,106 V200 H430", active: present && Math.abs(gp) > 10, color: "var(--accent)", rev: gp < 0 },
     { d: "M80,334 V240 H250",  active: Math.abs(bp) > 5,             color: bp > 0 ? "var(--orange)" : "var(--green)", rev: bp < 0 },
     { d: "M600,334 V240 H430", active: load > 10,                    color: "var(--teal)", rev: true },
+    { d: "M340,334 V270",      active: gen > 10,                     color: "var(--purple)", rev: false },
   ];
   const lines = legs.map((l) => `<path class="fl-line ${l.active ? "active" : ""}" d="${l.d}"/>`).join("");
   const flows = legs.filter((l) => l.active)
@@ -70,6 +72,7 @@ function renderFlow(d) {
 
   const gridVal = gp === 0 ? "—" : (gp > 0 ? "↓ " : "↑ ") + W(Math.abs(gp));
   const battVal = bp === 0 ? "спокій" : (bp > 0 ? "↑ " : "↓ ") + W(Math.abs(bp));
+  const genVal = s.gen_power == null ? "—" : (gen > 10 ? W(gen) : "вимкнено");
 
   $("flow-wrap").innerHTML = `
   <svg viewBox="0 0 680 440" role="img">
@@ -79,6 +82,7 @@ function renderFlow(d) {
     ${node(540, 28, "🏭", "Мережа", gridVal, present ? "var(--accent)" : "var(--muted)", legs[1].active)}
     ${node(20, 334, "🔋", "Батарея", battVal, bp > 0 ? "var(--orange)" : "var(--green)", legs[2].active)}
     ${node(540, 334, "🏠", "Будинок", W(load), "var(--teal)", legs[3].active)}
+    ${node(280, 334, "⛽", "Генератор", genVal, "var(--purple)", legs[4].active)}
 
     <rect class="fl-inv-box" x="250" y="168" width="180" height="104" rx="16"/>
     <text x="340" y="200" text-anchor="middle" fill="var(--accent)" font-size="26">⚡</text>
