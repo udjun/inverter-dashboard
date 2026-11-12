@@ -20,7 +20,7 @@ html, body { overflow-x: hidden; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
-  font-size: 15px; line-height: 1.4;
+  font-size: 16px; line-height: 1.45;
 }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
@@ -77,11 +77,11 @@ body {
 .fl-node-box { fill: var(--panel-2); stroke: var(--border); stroke-width: 1.5; }
 .fl-node-box.active { stroke: var(--accent); }
 .fl-inv-box { fill: #11202b; stroke: var(--accent); stroke-width: 2; }
-.fl-label { fill: var(--muted); font-size: 13px; }
-.fl-val { fill: var(--text); font-size: 17px; font-weight: 700; }
+.fl-label { fill: var(--muted); font-size: 16px; }
+.fl-val { fill: var(--text); font-size: 22px; font-weight: 700; }
 .fl-line { fill: none; stroke: #2b3644; stroke-width: 6; }
 .fl-line.active { stroke-width: 6; }
-.fl-ic { font-size: 22px; }
+.fl-ic { font-size: 28px; }
 /* Анімований потік — великі світні «згустки», що рухаються лінією (CSS). */
 .flow-dash { fill: none; stroke: currentColor; stroke-width: 11; stroke-dasharray: 16 26;
   stroke-linecap: round; filter: drop-shadow(0 0 6px); opacity: .95;
@@ -99,7 +99,7 @@ body {
 .bat-soc { font-size: 30px; font-weight: 800; }
 .bat-info { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; flex: 1; min-width: 180px; }
 .bat-info > div { display: flex; flex-direction: column; }
-.bat-info b { font-size: 17px; margin-top: 2px; }
+.bat-info b { font-size: 19px; margin-top: 2px; }
 
 /* ---- System status ---- */
 .status-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -111,12 +111,12 @@ body {
 .status-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .st-tile { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
 .st-top { display: flex; align-items: center; justify-content: space-between; }
-.st-name { color: var(--muted); font-size: 13px; }
+.st-name { color: var(--muted); font-size: 14px; }
 .st-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
 .st-dot.warn { background: var(--orange); } .st-dot.bad { background: var(--red); } .st-dot.off { background: var(--muted); }
-.st-val { font-size: 24px; font-weight: 800; margin: 4px 0 2px; }
+.st-val { font-size: 26px; font-weight: 800; margin: 4px 0 2px; }
 .st-val .u { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 3px; }
-.st-note { font-size: 12px; color: var(--muted); }
+.st-note { font-size: 13px; color: var(--muted); }
 
 /* ---- Schedule ---- */
 #schedule-days { display: grid; gap: 14px; }

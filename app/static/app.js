@@ -42,12 +42,12 @@ function renderLight(d) {
 
 /* ---------------- energy flow (animated) ---------------- */
 function node(x, y, icon, label, valText, valColor, active) {
-  const w = 120, h = 78;
+  const w = 120, h = 82, cx = x + w / 2;
   return `
     <rect class="fl-node-box ${active ? "active" : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>
-    <text class="fl-ic" x="${x + 16}" y="${y + 32}">${icon}</text>
-    <text class="fl-label" x="${x + 44}" y="${y + 28}">${label}</text>
-    <text class="fl-val" x="${x + 44}" y="${y + 52}" fill="${valColor || "var(--text)"}">${valText}</text>`;
+    <text class="fl-ic" x="${cx}" y="${y + 26}" text-anchor="middle">${icon}</text>
+    <text class="fl-label" x="${cx}" y="${y + 48}" text-anchor="middle">${label}</text>
+    <text class="fl-val" x="${cx}" y="${y + 71}" text-anchor="middle" fill="${valColor || "var(--text)"}">${valText}</text>`;
 }
 
 function renderFlow(d) {
@@ -60,11 +60,11 @@ function renderFlow(d) {
   // Шляхи намальовано від вузла до інвертора; rev=true -> рух у зворотному
   // напрямку (інвертор -> вузол). Анімація — CSS (stroke-dashoffset), без SMIL.
   const legs = [
-    { d: "M80,106 V200 H250",  active: pv > 20,                      color: "var(--yellow)", rev: false },
-    { d: "M600,106 V200 H430", active: present && Math.abs(gp) > 10, color: "var(--accent)", rev: gp < 0 },
+    { d: "M80,110 V200 H250",  active: pv > 20,                      color: "var(--yellow)", rev: false },
+    { d: "M600,110 V200 H430", active: present && Math.abs(gp) > 10, color: "var(--accent)", rev: gp < 0 },
     { d: "M80,334 V240 H250",  active: Math.abs(bp) > 5,             color: bp > 0 ? "var(--orange)" : "var(--green)", rev: bp < 0 },
     { d: "M600,334 V240 H430", active: load > 10,                    color: "var(--teal)", rev: true },
-    { d: "M340,106 V168",      active: gen > 10,                     color: "var(--purple)", rev: false },
+    { d: "M340,110 V168",      active: gen > 10,                     color: "var(--purple)", rev: false },
   ];
   const lines = legs.map((l) => `<path class="fl-line ${l.active ? "active" : ""}" d="${l.d}"/>`).join("");
   const flows = legs.filter((l) => l.active)
@@ -84,10 +84,10 @@ function renderFlow(d) {
     ${node(540, 334, "🏠", "Будинок", W(load), "var(--teal)", legs[3].active)}
     ${node(280, 28, "⛽", "Генератор", genVal, "var(--purple)", legs[4].active)}
 
-    <rect class="fl-inv-box" x="250" y="168" width="180" height="104" rx="16"/>
-    <text x="340" y="200" text-anchor="middle" fill="var(--accent)" font-size="26">⚡</text>
-    <text x="340" y="228" text-anchor="middle" fill="var(--text)" font-size="15" font-weight="700">ІНВЕРТОР</text>
-    <text x="340" y="252" text-anchor="middle" fill="var(--muted)" font-size="14">${Math.round(s.battery_soc)}% батарея</text>
+    <rect class="fl-inv-box" x="250" y="166" width="180" height="108" rx="16"/>
+    <text x="340" y="200" text-anchor="middle" fill="var(--accent)" font-size="32">⚡</text>
+    <text x="340" y="230" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700">ІНВЕРТОР</text>
+    <text x="340" y="256" text-anchor="middle" fill="var(--muted)" font-size="16">${Math.round(s.battery_soc)}% батарея</text>
   </svg>`;
 }
 
