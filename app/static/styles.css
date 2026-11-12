@@ -82,6 +82,12 @@ body {
 .fl-line { fill: none; stroke: #27313e; stroke-width: 3; }
 .fl-line.active { stroke-width: 3; }
 .fl-ic { font-size: 22px; }
+/* Анімований потік — рух пунктиру (CSS, працює і на мобільних) */
+.flow-dash { fill: none; stroke-width: 4; stroke-dasharray: 2 9; stroke-linecap: round;
+  animation: flowmove 1s linear infinite; }
+.flow-dash.rev { animation-direction: reverse; }
+@keyframes flowmove { to { stroke-dashoffset: -11; } }
+@media (prefers-reduced-motion: reduce) { .flow-dash { animation: none; } }
 
 /* ---- Battery ring ---- */
 .battery { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }

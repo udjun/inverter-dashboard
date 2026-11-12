@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     connection_loss_minutes: int = 10
     # Скільки послідовних опитувань мають підтвердити зміну стану світла.
     light_confirm_polls: int = 2
+    # Пороги для сповіщень про перегрів / напругу мережі.
+    inverter_temp_warn_c: int = 60
+    battery_temp_warn_c: int = 50
+    grid_voltage_min: int = 207
+    grid_voltage_max: int = 253
 
     @property
     def battery_thresholds(self) -> List[int]:

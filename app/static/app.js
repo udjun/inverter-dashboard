@@ -50,55 +50,41 @@ function node(x, y, icon, label, valText, valColor, active) {
     <text class="fl-val" x="${x + 44}" y="${y + 52}" fill="${valColor || "var(--text)"}">${valText}</text>`;
 }
 
-function dots(pathId, color, dir, active) {
-  if (!active) return "";
-  let s = "";
-  for (let i = 0; i < 3; i++) {
-    s += `<circle r="4.5" fill="${color}">
-      <animateMotion dur="2s" begin="-${(i * 0.66).toFixed(2)}s" repeatCount="indefinite"
-        keyPoints="${dir}" keyTimes="0;1" calcMode="linear">
-        <mpath href="#${pathId}"/></animateMotion></circle>`;
-  }
-  return s;
-}
-
 function renderFlow(d) {
   const s = d.snapshot;
   if (!s) { $("flow-wrap").innerHTML = '<p class="muted">Немає даних</p>'; return; }
   const pv = s.pv_power || 0, gp = s.grid_power || 0, bp = s.battery_power || 0, load = s.load_power || 0;
   const present = d.light.present;
 
-  const pvAct = pv > 20;
-  const gridAct = present && Math.abs(gp) > 10;
-  const battAct = Math.abs(bp) > 5;
-  const houseAct = load > 10;
+  // Шляхи намальовано від вузла до інвертора; rev=true -> рух у зворотному
+  // напрямку (інвертор -> вузол). Анімація — CSS (stroke-dashoffset), без SMIL.
+  const legs = [
+    { d: "M80,106 V200 H250",  active: pv > 20,                      color: "var(--yellow)", rev: false },
+    { d: "M600,106 V200 H430", active: present && Math.abs(gp) > 10, color: "var(--accent)", rev: gp < 0 },
+    { d: "M80,334 V240 H250",  active: Math.abs(bp) > 5,             color: bp > 0 ? "var(--orange)" : "var(--green)", rev: bp < 0 },
+    { d: "M600,334 V240 H430", active: load > 10,                    color: "var(--teal)", rev: true },
+  ];
+  const lines = legs.map((l) => `<path class="fl-line ${l.active ? "active" : ""}" d="${l.d}"/>`).join("");
+  const flows = legs.filter((l) => l.active)
+    .map((l) => `<path class="flow-dash ${l.rev ? "rev" : ""}" style="stroke:${l.color}" d="${l.d}"/>`).join("");
 
   const gridVal = gp === 0 ? "—" : (gp > 0 ? "↓ " : "↑ ") + W(Math.abs(gp));
   const battVal = bp === 0 ? "спокій" : (bp > 0 ? "↑ " : "↓ ") + W(Math.abs(bp));
 
-  const svg = `
+  $("flow-wrap").innerHTML = `
   <svg viewBox="0 0 680 440" role="img">
-    <path id="p-sun"   class="fl-line ${pvAct ? "active" : ""}"   d="M80,106 V200 H250"/>
-    <path id="p-grid"  class="fl-line ${gridAct ? "active" : ""}" d="M600,106 V200 H430"/>
-    <path id="p-batt"  class="fl-line ${battAct ? "active" : ""}" d="M80,334 V240 H250"/>
-    <path id="p-house" class="fl-line ${houseAct ? "active" : ""}" d="M600,334 V240 H430"/>
-
-    ${dots("p-sun", "var(--yellow)", "0;1", pvAct)}
-    ${dots("p-grid", "var(--accent)", gp >= 0 ? "0;1" : "1;0", gridAct)}
-    ${dots("p-batt", bp > 0 ? "var(--orange)" : "var(--green)", bp > 0 ? "0;1" : "1;0", battAct)}
-    ${dots("p-house", "var(--teal)", "1;0", houseAct)}
-
-    ${node(20, 28, "☀️", "Сонце", W(pv), "var(--yellow)", pvAct)}
-    ${node(540, 28, "🏭", "Мережа", gridVal, present ? "var(--accent)" : "var(--muted)", gridAct)}
-    ${node(20, 334, "🔋", "Батарея", battVal, bp > 0 ? "var(--orange)" : "var(--green)", battAct)}
-    ${node(540, 334, "🏠", "Будинок", W(load), "var(--teal)", houseAct)}
+    ${lines}
+    ${flows}
+    ${node(20, 28, "☀️", "Сонце", W(pv), "var(--yellow)", legs[0].active)}
+    ${node(540, 28, "🏭", "Мережа", gridVal, present ? "var(--accent)" : "var(--muted)", legs[1].active)}
+    ${node(20, 334, "🔋", "Батарея", battVal, bp > 0 ? "var(--orange)" : "var(--green)", legs[2].active)}
+    ${node(540, 334, "🏠", "Будинок", W(load), "var(--teal)", legs[3].active)}
 
     <rect class="fl-inv-box" x="250" y="168" width="180" height="104" rx="16"/>
     <text x="340" y="200" text-anchor="middle" fill="var(--accent)" font-size="26">⚡</text>
     <text x="340" y="228" text-anchor="middle" fill="var(--text)" font-size="15" font-weight="700">ІНВЕРТОР</text>
     <text x="340" y="252" text-anchor="middle" fill="var(--muted)" font-size="14">${Math.round(s.battery_soc)}% батарея</text>
   </svg>`;
-  $("flow-wrap").innerHTML = svg;
 }
 
 /* ---------------- battery ring ---------------- */
@@ -163,6 +149,14 @@ function renderStatus(d) {
       d.light.present ? "норма 49.5–50.5" : "немає мережі", fLvl),
     tile("Акумулятор", `${num(s.battery_voltage, 1)}<span class="u">В</span>`,
       s.bms_voltage != null ? `BMS: ${s.bms_voltage.toFixed(1)} В` : "", accLvl),
+    tile("Струм батареї",
+      `${s.battery_current == null ? "—" : Math.abs(s.battery_current).toFixed(2)}<span class="u">А</span>`,
+      s.battery_current == null ? "" : (s.battery_current > 0 ? "розряд" : s.battery_current < 0 ? "заряд" : "спокій"),
+      s.battery_current == null ? "off" : "ok"),
+    tile("Генератор",
+      `${s.gen_power == null ? "—" : Math.round(s.gen_power)}<span class="u">Вт</span>`,
+      s.gen_power != null && s.gen_power > 10 ? `${(s.gen_voltage || 0).toFixed(0)} В` : "вимкнено",
+      s.gen_power != null && s.gen_power > 10 ? "ok" : "off"),
   ];
   el.innerHTML = tiles.join("");
 
@@ -171,6 +165,24 @@ function renderStatus(d) {
   if (levels.includes("bad")) { pill.className = "pill bad"; pill.textContent = "⚠ Є відхилення"; }
   else if (levels.includes("warn")) { pill.className = "pill warn"; pill.textContent = "⚠ Увага"; }
   else { pill.className = "pill ok"; pill.textContent = "✓ Усе в нормі"; }
+}
+
+/* ---------------- daily energy ---------------- */
+function renderDaily(d) {
+  const s = d.snapshot; const el = $("daily-tiles");
+  if (!s) { el.innerHTML = '<p class="muted">—</p>'; return; }
+  const kwh = (v) => (v == null ? "—" : `${v.toFixed(1)}<span class="u">кВт·год</span>`);
+  const t = (name, v, note) =>
+    `<div class="st-tile"><div class="st-top"><span class="st-name">${name}</span></div>
+     <div class="st-val">${kwh(v)}</div><div class="st-note">${note}</div></div>`;
+  el.innerHTML = [
+    t("Сонце", s.daily_pv_kwh, "вироблено"),
+    t("Спожито", s.daily_consumption_kwh, "будинок"),
+    t("Заряд", s.daily_charge_kwh, "у батарею"),
+    t("Розряд", s.daily_discharge_kwh, "з батареї"),
+    t("З мережі", s.daily_grid_import_kwh, "спожито"),
+    t("У мережу", s.daily_grid_export_kwh, "віддано"),
+  ].join("");
 }
 
 /* ---------------- schedule ---------------- */
@@ -244,7 +256,7 @@ async function loadHistory() {
 async function refresh() {
   try {
     const d = await getJSON("/api/state");
-    renderHeader(d); renderLight(d); renderFlow(d); renderBattery(d); renderStatus(d);
+    renderHeader(d); renderLight(d); renderFlow(d); renderBattery(d); renderStatus(d); renderDaily(d);
     const s = d.snapshot;
     if (s) $("last-poll").textContent = "останнє опитування: " + new Date(s.ts).toLocaleTimeString("uk-UA");
   } catch (e) { console.warn(e); }

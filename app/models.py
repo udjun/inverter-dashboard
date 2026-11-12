@@ -32,7 +32,17 @@ class InverterSnapshot:
     battery_temp: Optional[float] = None      # °C
     battery_voltage: Optional[float] = None   # В
     bms_voltage: Optional[float] = None       # В
+    battery_current: Optional[float] = None   # А (>0 розряд, <0 заряд)
     rated_power: Optional[float] = None        # Вт (номінал інвертора)
+    gen_power: Optional[float] = None          # Вт (генератор)
+    gen_voltage: Optional[float] = None        # В (генератор)
+    # --- Добова енергія (кВт·год) ---
+    daily_pv_kwh: Optional[float] = None
+    daily_consumption_kwh: Optional[float] = None
+    daily_charge_kwh: Optional[float] = None
+    daily_discharge_kwh: Optional[float] = None
+    daily_grid_import_kwh: Optional[float] = None
+    daily_grid_export_kwh: Optional[float] = None
     raw: Dict[str, Any] = field(default_factory=dict)
 
     @property

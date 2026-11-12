@@ -117,6 +117,7 @@ class NotifyEngine:
         self._handle_connection(True, now, sent, muted)
         self._handle_light(snap, now, sent, muted)
         self._handle_battery(snap, sent, muted)
+        self._handle_system(snap, sent, muted)
         if schedule is not None:
             self._handle_reminder(schedule, now, sent, muted)
         return sent
@@ -224,6 +225,42 @@ class NotifyEngine:
             changed = True
         if changed:
             self.store.set("battery_fired", sorted(fired, reverse=True))
+
+    # ---- перегрів / напруга мережі (латч із гістерезисом) ----
+    def _latch(self, key: str, fire: bool, clear: bool, make_msg, sent, muted) -> None:
+        fired = bool(self.store.get(key, False))
+        if not fired and fire:
+            self.store.set(key, True)
+            self._emit(sent, make_msg(), muted)
+        elif fired and clear:
+            self.store.set(key, False)
+
+    def _handle_system(self, snap: InverterSnapshot, sent: List[str], muted: bool) -> None:
+        it = snap.inverter_temp
+        if it is not None:
+            warn = self.s.inverter_temp_warn_c
+            self._latch("sys_inv_overheat", it >= warn, it < warn - 3,
+                        lambda: (f"🌡️ <b>Інвертор перегрівається</b>\n"
+                                 f"Температура {it:.0f}°C (поріг {warn}°C)."), sent, muted)
+        bt = snap.battery_temp
+        if bt is not None:
+            warn = self.s.battery_temp_warn_c
+            self._latch("sys_batt_overheat", bt >= warn, bt < warn - 3,
+                        lambda: (f"🌡️ <b>Батарея перегрівається</b>\n"
+                                 f"Температура {bt:.0f}°C (поріг {warn}°C)."), sent, muted)
+        if snap.grid_present and snap.grid_voltage is not None:
+            v = snap.grid_voltage
+            vmax, vmin = self.s.grid_voltage_max, self.s.grid_voltage_min
+            self._latch("sys_grid_v_high", v > vmax, v <= vmax - 3,
+                        lambda: (f"⚡ <b>Висока напруга мережі</b>\n"
+                                 f"{v:.0f} В (норма до {vmax} В)."), sent, muted)
+            self._latch("sys_grid_v_low", v < vmin, v >= vmin + 3,
+                        lambda: (f"⚡ <b>Низька напруга мережі</b>\n"
+                                 f"{v:.0f} В (норма від {vmin} В)."), sent, muted)
+        else:
+            # немає мережі — скидаємо прапорці напруги
+            self.store.set("sys_grid_v_high", False)
+            self.store.set("sys_grid_v_low", False)
 
     # ---- нагадування про планове відключення ----
     def _handle_reminder(self, schedule: ScheduleResult, now: datetime,

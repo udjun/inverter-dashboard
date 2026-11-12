@@ -142,9 +142,18 @@ class DeyeOpenApiSource(InverterSource):
         grid_frequency = f("GridFrequency", "ACOutputFrequencyR")
         battery_voltage = f("BatteryVoltage")
         bms_voltage = f("BMSVoltage")
+        battery_current = f("BatteryCurrent")
         inverter_temp = f("DC Temperature", "AC Temperature")
         battery_temp = f("Temperature- Battery", "BMSTemperature")
         rated_power = f("RatedPower") or self.s.inverter_rated_power_w
+        gen_power = f("TotalGenPower")
+        gen_voltage = f("GenVoltage")
+        daily_pv = f("PVDailyPowerGenerationActive", "DailyActiveProduction")
+        daily_cons = f("DailyConsumption")
+        daily_chg = f("DailyChargingEnergy")
+        daily_dis = f("DailyDischargingEnergy")
+        daily_imp = f("DailyEnergyPurchased")
+        daily_exp = f("DailyGridFeedIn")
 
         # «Світло є/немає»: надійно — за реле мережі; інакше за напругою.
         relay = str(data.get("GridRelayStatus") or "").strip().lower()
@@ -180,6 +189,15 @@ class DeyeOpenApiSource(InverterSource):
             battery_temp=battery_temp,
             battery_voltage=battery_voltage,
             bms_voltage=bms_voltage,
+            battery_current=battery_current,
             rated_power=rated_power,
+            gen_power=gen_power,
+            gen_voltage=gen_voltage,
+            daily_pv_kwh=daily_pv,
+            daily_consumption_kwh=daily_cons,
+            daily_charge_kwh=daily_chg,
+            daily_discharge_kwh=daily_dis,
+            daily_grid_import_kwh=daily_imp,
+            daily_grid_export_kwh=daily_exp,
             raw=data,
         )
