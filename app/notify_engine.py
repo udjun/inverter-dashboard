@@ -1,0 +1,264 @@
+"""Рушій сповіщень: визначає події та надсилає їх через notifier.
+
+Гарантії:
+  - зміна стану світла підтверджується N послідовними опитуваннями
+    (LIGHT_CONFIRM_POLLS, типово 2) — захист від хибних спрацювань;
+  - кожне сповіщення надсилається один раз (стан у SQLite, тож після
+    перезапуску дублів немає);
+  - під час «mute» події відстежуються, але не надсилаються.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+from typing import Any, Callable, List, Optional
+
+from .config import Settings
+from .models import InverterSnapshot, ScheduleResult
+from .telegram.bot import Notifier
+
+log = logging.getLogger("notify")
+
+
+class Store:
+    """Інтерфейс сховища стану (get/set)."""
+
+    def get(self, key: str, default: Any = None) -> Any:  # pragma: no cover
+        raise NotImplementedError
+
+    def set(self, key: str, value: Any) -> None:  # pragma: no cover
+        raise NotImplementedError
+
+
+class DbStore(Store):
+    def __init__(self) -> None:
+        from . import db
+        self._db = db
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self._db.kv_get(key, default)
+
+    def set(self, key: str, value: Any) -> None:
+        self._db.kv_set(key, value)
+
+
+class DictStore(Store):
+    """Сховище в пам'яті (для тестів)."""
+
+    def __init__(self) -> None:
+        self.data: dict = {}
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self.data.get(key, default)
+
+    def set(self, key: str, value: Any) -> None:
+        self.data[key] = value
+
+
+def _fmt_duration(td: timedelta) -> str:
+    total = int(td.total_seconds())
+    if total < 0:
+        total = 0
+    h, rem = divmod(total, 3600)
+    m = rem // 60
+    if h and m:
+        return f"{h} год {m} хв"
+    if h:
+        return f"{h} год"
+    return f"{m} хв"
+
+
+class NotifyEngine:
+    def __init__(self, settings: Settings, notifier: Notifier,
+                 store: Optional[Store] = None):
+        self.s = settings
+        self.notifier = notifier
+        self.store = store or DbStore()
+
+    # ---- допоміжне ----
+    def _is_muted(self, now: datetime) -> bool:
+        mu = self.store.get("mute_until")
+        if not mu:
+            return False
+        try:
+            return now < datetime.fromisoformat(mu)
+        except ValueError:
+            return False
+
+    def _emit(self, sent: List[str], text: str, muted: bool) -> None:
+        if muted:
+            log.info("[mute] придушено: %s", text.replace("\n", " ")[:80])
+            return
+        self.notifier.enqueue(text)
+        sent.append(text)
+
+    def set_mute(self, minutes: int, now: Optional[datetime] = None) -> str:
+        now = now or self._now()
+        until = now + timedelta(minutes=minutes)
+        self.store.set("mute_until", until.isoformat())
+        return (f"🔕 Сповіщення вимкнено на {_fmt_duration(timedelta(minutes=minutes))} "
+                f"(до {until.strftime('%H:%M')}).")
+
+    def _now(self) -> datetime:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(self.s.timezone))
+
+    # ---- головний виклик ----
+    def process(self, snap: Optional[InverterSnapshot],
+                schedule: Optional[ScheduleResult], now: Optional[datetime] = None) -> List[str]:
+        now = now or self._now()
+        muted = self._is_muted(now)
+        sent: List[str] = []
+
+        if snap is None or not snap.online:
+            self._handle_connection(False, now, sent, muted)
+            return sent
+
+        self._handle_connection(True, now, sent, muted)
+        self._handle_light(snap, now, sent, muted)
+        self._handle_battery(snap, sent, muted)
+        if schedule is not None:
+            self._handle_reminder(schedule, now, sent, muted)
+        return sent
+
+    # ---- звʼязок із джерелом ----
+    def _handle_connection(self, online: bool, now: datetime,
+                           sent: List[str], muted: bool) -> None:
+        notified = bool(self.store.get("conn_lost_notified", False))
+        if online:
+            self.store.set("last_online_ts", now.isoformat())
+            if notified:
+                self._emit(sent, "✅ Зв'язок із джерелом даних відновлено.", muted)
+                self.store.set("conn_lost_notified", False)
+            return
+        last = self.store.get("last_online_ts")
+        if not last:
+            # перший запуск без даних — просто запам'ятати момент
+            self.store.set("last_online_ts", now.isoformat())
+            return
+        try:
+            gap = now - datetime.fromisoformat(last)
+        except ValueError:
+            gap = timedelta(0)
+        if gap >= timedelta(minutes=self.s.connection_loss_minutes) and not notified:
+            self._emit(sent, (f"⚠️ Втрачено зв'язок із джерелом даних "
+                              f"(понад {self.s.connection_loss_minutes} хв)."), muted)
+            self.store.set("conn_lost_notified", True)
+
+    # ---- стан світла (з підтвердженням) ----
+    def _handle_light(self, snap: InverterSnapshot, now: datetime,
+                      sent: List[str], muted: bool) -> None:
+        cur = bool(snap.grid_present)
+        confirmed = self.store.get("light_confirmed_state")
+        if confirmed is None:
+            self.store.set("light_confirmed_state", cur)
+            self.store.set("light_state_since", now.isoformat())
+            self.store.set("light_candidate_state", None)
+            self.store.set("light_candidate_count", 0)
+            return
+
+        if cur == confirmed:
+            self.store.set("light_candidate_state", None)
+            self.store.set("light_candidate_count", 0)
+            return
+
+        candidate = self.store.get("light_candidate_state")
+        count = int(self.store.get("light_candidate_count", 0) or 0)
+        if candidate == cur:
+            count += 1
+        else:
+            candidate = cur
+            count = 1
+        self.store.set("light_candidate_state", candidate)
+        self.store.set("light_candidate_count", count)
+
+        if count >= self.s.light_confirm_polls:
+            since_s = self.store.get("light_state_since")
+            try:
+                since = datetime.fromisoformat(since_s) if since_s else now
+            except ValueError:
+                since = now
+            dur = _fmt_duration(now - since)
+            self.store.set("light_confirmed_state", cur)
+            self.store.set("light_state_since", now.isoformat())
+            self.store.set("light_candidate_state", None)
+            self.store.set("light_candidate_count", 0)
+            volt = snap.grid_voltage
+            if cur:
+                msg = (f"💡 <b>Світло з'явилося</b>\n"
+                       f"Відключення тривало {dur}.")
+                if volt:
+                    msg += f"\nНапруга мережі: {volt:.0f} В."
+            else:
+                msg = (f"🔌 <b>Світло зникло</b>\n"
+                       f"Перед цим світло було {dur}.")
+            self._emit(sent, msg, muted)
+
+    def get_light_duration(self, now: Optional[datetime] = None) -> str:
+        now = now or self._now()
+        since_s = self.store.get("light_state_since")
+        try:
+            since = datetime.fromisoformat(since_s) if since_s else now
+        except ValueError:
+            since = now
+        return _fmt_duration(now - since)
+
+    # ---- батарея ----
+    def _handle_battery(self, snap: InverterSnapshot, sent: List[str], muted: bool) -> None:
+        soc = float(snap.battery_soc)
+        fired = set(self.store.get("battery_fired", []) or [])
+        changed = False
+        for t in self.s.battery_thresholds:          # [30, 15] -> спадання
+            if soc <= t and t not in fired:
+                fired.add(t)
+                changed = True
+                kwh = snap.battery_energy_kwh
+                extra = f" ({kwh} кВт·год)" if kwh is not None else ""
+                self._emit(sent, (f"🪫 <b>Заряд батареї впав нижче {t}%</b>\n"
+                                  f"Зараз: {soc:.0f}%{extra}."), muted)
+        rec = self.s.battery_recovery_threshold
+        if soc >= rec and fired:
+            self._emit(sent, (f"🔋 <b>Батарея зарядилась вище {rec}%</b>\n"
+                              f"Зараз: {soc:.0f}%."), muted)
+            fired = set()
+            changed = True
+        if changed:
+            self.store.set("battery_fired", sorted(fired, reverse=True))
+
+    # ---- нагадування про планове відключення ----
+    def _handle_reminder(self, schedule: ScheduleResult, now: datetime,
+                         sent: List[str], muted: bool) -> None:
+        if schedule is None or not schedule.days:
+            return
+        reminder = self.s.outage_reminder_minutes
+        sent_keys = set(self.store.get("reminder_sent", []) or [])
+        keep: set = set()
+        changed = False
+        for day in schedule.days:
+            try:
+                day_date = datetime.fromisoformat(day.date).date()
+            except ValueError:
+                continue
+            prev_off = False
+            for slot in day.slots:
+                block_start = slot.is_off and not prev_off
+                prev_off = slot.is_off
+                if not block_start:
+                    continue
+                start_dt = datetime.combine(day_date, datetime.min.time(),
+                                            tzinfo=now.tzinfo).replace(hour=slot.hour)
+                delta = (start_dt - now).total_seconds() / 60.0
+                key = f"{day.date}|{slot.start}"
+                if day_date >= now.date():
+                    keep.add(key)
+                if 0 < delta <= reminder and key not in sent_keys:
+                    sent_keys.add(key)
+                    changed = True
+                    self._emit(sent, (f"⏰ <b>За {int(round(delta))} хв планове відключення</b>\n"
+                                      f"О {slot.start} (черга {schedule.queue}, "
+                                      f"{'сьогодні' if day_date == now.date() else 'завтра'})."),
+                               muted)
+        # прибрати застарілі ключі (минулі дні)
+        pruned = [k for k in sent_keys if k.split("|")[0] in {d.date for d in schedule.days}]
+        if changed or len(pruned) != len(sent_keys):
+            self.store.set("reminder_sent", pruned)

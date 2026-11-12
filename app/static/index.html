@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Моніторинг інвертора Deye</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>⚡ Моніторинг інвертора Deye</h1>
+    <div class="meta">
+      <span id="source-badge" class="badge">джерело: —</span>
+      <span id="tg-badge" class="badge">Telegram: —</span>
+      <span id="updated" class="muted">оновлення кожні 60 с</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- Світло -->
+    <section id="light-card" class="card light">
+      <div class="light-main">
+        <div id="light-state" class="light-state">—</div>
+        <div id="light-duration" class="light-duration muted"></div>
+      </div>
+      <div class="light-sub">
+        <div><span class="label">Напруга мережі</span><span id="voltage" class="val">—</span></div>
+        <div><span class="label">Споживання</span><span id="load" class="val">—</span></div>
+      </div>
+    </section>
+
+    <!-- Батарея -->
+    <section class="card battery">
+      <h2>Батарея</h2>
+      <div class="battery-wrap">
+        <div class="battery-visual"><div id="battery-fill" class="battery-fill"></div>
+          <span id="battery-soc" class="battery-soc">—</span></div>
+        <div class="battery-info">
+          <div><span class="label">Енергія</span><span id="battery-kwh" class="val">—</span></div>
+          <div><span class="label">Потужність</span><span id="battery-power" class="val">—</span></div>
+          <div><span class="label">Вистачить на</span><span id="battery-runtime" class="val">—</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Потоки енергії -->
+    <section class="card flows">
+      <h2>Потоки енергії</h2>
+      <div class="flow-diagram">
+        <div class="flow-node sun"><div class="ic">☀️</div><div class="nm">Сонце</div>
+          <div id="flow-pv" class="pw">—</div></div>
+        <div class="flow-node grid"><div class="ic">🏭</div><div class="nm">Мережа</div>
+          <div id="flow-grid" class="pw">—</div></div>
+        <div class="flow-node house"><div class="ic">🏠</div><div class="nm">Будинок</div>
+          <div id="flow-load" class="pw">—</div></div>
+        <div class="flow-node batt"><div class="ic">🔋</div><div class="nm">Батарея</div>
+          <div id="flow-batt" class="pw">—</div></div>
+      </div>
+    </section>
+
+    <!-- Графік відключень -->
+    <section class="card schedule">
+      <h2>Графік відключень <span id="queue-label" class="muted"></span></h2>
+      <div id="schedule-meta" class="muted small"></div>
+      <div id="schedule-days"></div>
+      <div class="legend">
+        <span><i class="sw on"></i>світло є</span>
+        <span><i class="sw off"></i>відключення</span>
+        <span><i class="sw maybe"></i>можливо</span>
+        <span><i class="sw half"></i>пів години</span>
+      </div>
+    </section>
+
+    <!-- Історія -->
+    <section class="card history">
+      <h2>Історія за добу</h2>
+      <canvas id="history-canvas" height="200"></canvas>
+      <div class="legend">
+        <span><i class="sw line-soc"></i>заряд, %</span>
+        <span><i class="sw off"></i>відключення</span>
+      </div>
+    </section>
+
+    <!-- Дії -->
+    <section class="card actions">
+      <h2>Дії</h2>
+      <button id="test-btn">📨 Надіслати тестове повідомлення</button>
+      <div id="test-result" class="muted small"></div>
+    </section>
+  </main>
+
+  <footer class="muted small">
+    Локальний сервіс · дані оновлюються автоматично ·
+    <span id="last-poll"></span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

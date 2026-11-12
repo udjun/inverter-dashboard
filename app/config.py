@@ -1,0 +1,85 @@
+"""Конфігурація застосунку. Усі значення читаються з .env (секрети — лише там)."""
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import List
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- Загальне ---
+    data_source: str = Field("demo", description="demo | deye_account | deye_openapi")
+    host: str = "0.0.0.0"
+    port: int = 8080
+    poll_interval_seconds: int = 60
+    timezone: str = "Europe/Kyiv"
+    log_level: str = "INFO"
+
+    # Номінальна ємність батареї (кВт·год). Використовується, якщо джерело не
+    # повертає ємність у кВт·год напряму.
+    battery_capacity_kwh: float = 5.0
+
+    # --- Джерело: deye_account (неофіційний вхід у Deye/Solarman Cloud) ---
+    deye_account_base_url: str = "https://api.solarmanpv.com"
+    deye_account_app_id: str = ""          # app-level appId (за потреби регіону)
+    deye_account_app_secret: str = ""      # app-level secret (за потреби регіону)
+    deye_email: str = ""
+    deye_password: str = ""
+    deye_station_id: str = ""              # якщо порожнє — береться перша станція
+
+    # --- Джерело: deye_openapi (офіційний OpenAPI, на майбутнє) ---
+    deye_openapi_base_url: str = "https://eu1-developer.deyecloud.com"
+    deye_openapi_app_id: str = ""
+    deye_openapi_app_secret: str = ""
+    deye_openapi_email: str = ""
+    deye_openapi_password: str = ""
+    deye_openapi_station_id: str = ""
+
+    # --- Графік відключень ---
+    schedule_provider: str = "dtek_krem_bridge"
+    schedule_url: str = (
+        "https://raw.githubusercontent.com/PLNB1038/dtek-krem-bridge/"
+        "data/out/schedule.json"
+    )
+    schedule_region: str = "kyivska-oblast"
+    schedule_queue: str = "2.2"
+    schedule_refresh_seconds: int = 900
+    schedule_max_age_hours: int = 6
+
+    # --- Telegram ---
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    # Пороги заряду батареї (%), через кому, від більшого до меншого.
+    battery_warn_thresholds: str = "30,15"
+    battery_recovery_threshold: int = 90
+    outage_reminder_minutes: int = 30
+    connection_loss_minutes: int = 10
+    # Скільки послідовних опитувань мають підтвердити зміну стану світла.
+    light_confirm_polls: int = 2
+
+    @property
+    def battery_thresholds(self) -> List[int]:
+        out: List[int] = []
+        for part in str(self.battery_warn_thresholds).split(","):
+            part = part.strip()
+            if part:
+                try:
+                    out.append(int(float(part)))
+                except ValueError:
+                    continue
+        return sorted(set(out), reverse=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

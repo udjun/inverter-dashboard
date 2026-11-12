@@ -1,0 +1,10 @@
+# Секрети та локальні дані — НЕ комітити
+.env
+.venv/
+__pycache__/
+*.pyc
+data.sqlite3
+data.sqlite3-wal
+data.sqlite3-shm
+logs/
+*.log

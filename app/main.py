@@ -1,0 +1,148 @@
+"""FastAPI-застосунок: дашборд + JSON API + фоновий поллер + Telegram-бот."""
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import db
+from .config import get_settings
+from .formatters import battery_runtime_hours, schedule_text, status_text
+from .notify_engine import NotifyEngine
+from .polling import Poller
+from .schedule.factory import build_schedule_provider
+from .sources.factory import build_source
+from .telegram.bot import TelegramBot
+
+logging.basicConfig(
+    level=getattr(logging, get_settings().log_level.upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+log = logging.getLogger("main")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+class AppState:
+    poller: Poller
+    engine: NotifyEngine
+    telegram: TelegramBot
+
+
+state = AppState()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    db.init_db()
+    log.info("Джерело даних: %s | Графік: %s (черга %s)",
+             settings.data_source, settings.schedule_provider, settings.schedule_queue)
+
+    source = build_source(settings)
+    schedule_provider = build_schedule_provider(settings)
+
+    telegram = TelegramBot(settings)
+    engine = NotifyEngine(settings, telegram)
+    poller = Poller(settings, source, schedule_provider, engine, telegram)
+
+    # Команди бота використовують актуальні дані поллера.
+    async def status_cb() -> str:
+        return status_text(settings, poller.latest, engine)
+
+    async def schedule_cb() -> str:
+        return schedule_text(poller.latest_schedule)
+
+    async def mute_cb(minutes: int) -> str:
+        return engine.set_mute(minutes)
+
+    telegram.status_cb = status_cb
+    telegram.schedule_cb = schedule_cb
+    telegram.mute_cb = mute_cb
+
+    state.poller = poller
+    state.engine = engine
+    state.telegram = telegram
+
+    await telegram.start()
+    await poller.run_once()     # перше опитування одразу, щоб дашборд не був порожнім
+    poller.start()
+    log.info("Готово. Дашборд: http://localhost:%s", settings.port)
+    try:
+        yield
+    finally:
+        await poller.stop()
+        await telegram.stop()
+        await source.aclose()
+        await schedule_provider.aclose()
+
+
+app = FastAPI(title="Deye Inverter Dashboard", lifespan=lifespan)
+
+
+@app.get("/")
+async def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/state")
+async def api_state():
+    s = get_settings()
+    snap = state.poller.latest
+    online = snap is not None and snap.online and state.poller.latest_error is None
+    data = {
+        "source": s.data_source,
+        "online": online,
+        "error": state.poller.latest_error,
+        "poll_interval": s.poll_interval_seconds,
+        "telegram_enabled": state.telegram.enabled,
+        "light": {
+            "present": bool(snap.grid_present) if snap else None,
+            "duration": state.engine.get_light_duration(),
+            "voltage": snap.grid_voltage if snap else None,
+        },
+        "snapshot": snap.to_dict() if snap else None,
+        "battery_runtime_h": battery_runtime_hours(snap) if snap else None,
+    }
+    return JSONResponse(data)
+
+
+@app.get("/api/schedule")
+async def api_schedule():
+    sched = state.poller.latest_schedule
+    return JSONResponse(sched.to_dict() if sched else {"days": [], "error": "немає даних"})
+
+
+@app.get("/api/history")
+async def api_history(hours: int = 24):
+    return JSONResponse({"rows": db.get_history(hours=hours)})
+
+
+@app.post("/api/test-notification")
+async def api_test_notification():
+    from datetime import datetime
+    txt = ("🔔 <b>Тестове повідомлення</b>\n"
+           f"Дашборд інвертора працює. {datetime.now().strftime('%H:%M:%S')}")
+    ok = await state.telegram.send_now(txt)
+    if not state.telegram.enabled:
+        return JSONResponse(
+            {"ok": False, "enabled": False,
+             "message": "Telegram вимкнено. Увімкніть TELEGRAM_ENABLED=true у .env "
+                        "і задайте TELEGRAM_BOT_TOKEN та TELEGRAM_CHAT_ID."})
+    return JSONResponse(
+        {"ok": ok, "enabled": True,
+         "message": "Надіслано ✅" if ok else "Не вдалося надіслати (див. логи)."})
+
+
+@app.get("/api/health")
+async def api_health():
+    s = get_settings()
+    return {"status": "ok", "source": s.data_source,
+            "telegram_enabled": state.telegram.enabled}
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
