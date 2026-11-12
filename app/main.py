@@ -7,6 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import base64
+import ipaddress
 import secrets
 
 from fastapi import FastAPI, Request, Response
@@ -168,8 +169,23 @@ async def api_history(hours: int = 24):
     return JSONResponse({"rows": db.get_history(hours=hours)})
 
 
+def _is_local(host: str) -> bool:
+    if host in ("localhost", ""):
+        return host == "localhost"
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        return False
+
+
 @app.post("/api/test-notification")
-async def api_test_notification():
+async def api_test_notification(request: Request):
+    # Дія доступна лише з локальної мережі (не з інтернету).
+    host = request.client.host if request.client else ""
+    if not _is_local(host):
+        return JSONResponse(
+            {"ok": False, "message": "Доступно лише з локальної мережі."}, status_code=403)
     from datetime import datetime
     txt = ("🔔 <b>Тестове повідомлення</b>\n"
            f"Дашборд інвертора працює. {datetime.now().strftime('%H:%M:%S')}")

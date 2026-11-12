@@ -274,14 +274,5 @@ $("hist-seg").addEventListener("click", (e) => {
   b.classList.add("active"); histHours = +b.dataset.h; loadHistory();
 });
 
-$("test-btn").addEventListener("click", async () => {
-  const btn = $("test-btn"), res = $("test-result");
-  btn.disabled = true; res.textContent = "Надсилаю...";
-  try { const d = await getJSON("/api/test-notification", { method: "POST" });
-    res.textContent = d.message || (d.ok ? "Надіслано ✅" : "Помилка");
-  } catch (e) { res.textContent = "Помилка: " + e.message; }
-  finally { btn.disabled = false; }
-});
-
 refresh();
 setInterval(refresh, 60000);
