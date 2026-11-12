@@ -9,3 +9,4 @@ data.sqlite3-shm
 logs/
 *.log
 certs/
+duckdns.token

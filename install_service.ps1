@@ -24,12 +24,15 @@ $user = "$env:USERDOMAIN\$env:USERNAME"
 Write-Host "1/3 Створюю завдання Планувальника '$taskName'..."
 $action = New-ScheduledTaskAction -Execute "powershell.exe" `
   -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\run.ps1`""
-$trigger = New-ScheduledTaskTrigger -AtLogOn
+# Два тригери: при вході + періодична перевірка кожні 5 хв (підніме, якщо впало).
+$trigLogon = New-ScheduledTaskTrigger -AtLogOn
+$trigEvery = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+  -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
   -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger `
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigLogon, $trigEvery `
   -Settings $settings -Principal $principal -Force | Out-Null
 Write-Host "   OK"
 
