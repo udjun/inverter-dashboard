@@ -1,7 +1,11 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const W = (w) => (w == null ? "—" : `${Math.round(w)} Вт`);
+const W = (w) => {
+  if (w == null) return "—";
+  if (Math.abs(w) >= 1000) return (w / 1000).toFixed(2).replace(".", ",") + " кВт";
+  return Math.round(w) + " Вт";
+};
 let histHours = 24;
 
 async function getJSON(url, opts) {
