@@ -253,10 +253,10 @@ class NotifyEngine:
             vmax, vmin = self.s.grid_voltage_max, self.s.grid_voltage_min
             self._latch("sys_grid_v_high", v > vmax, v <= vmax - 3,
                         lambda: (f"⚡ <b>Висока напруга мережі</b>\n"
-                                 f"{v:.0f} В (норма до {vmax} В)."), sent, muted)
+                                 f"{v:.0f} В."), sent, muted)
             self._latch("sys_grid_v_low", v < vmin, v >= vmin + 3,
                         lambda: (f"⚡ <b>Низька напруга мережі</b>\n"
-                                 f"{v:.0f} В (норма від {vmin} В)."), sent, muted)
+                                 f"{v:.0f} В."), sent, muted)
         else:
             # немає мережі — скидаємо прапорці напруги
             self.store.set("sys_grid_v_high", False)

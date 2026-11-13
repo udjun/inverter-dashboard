@@ -100,6 +100,11 @@ class Settings(BaseSettings):
                     continue
         return sorted(set(out), reverse=True)
 
+    @property
+    def telegram_chat_ids(self) -> List[str]:
+        """Список дозволених chat_id (TELEGRAM_CHAT_ID — один або кілька через кому)."""
+        return [p.strip() for p in str(self.telegram_chat_id).split(",") if p.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:
