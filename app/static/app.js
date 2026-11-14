@@ -262,14 +262,17 @@ async function loadHistory() {
 
 /* ---------------- refresh ---------------- */
 async function refresh() {
+  let ok = false;
   try {
     const d = await getJSON("/api/state");
     renderHeader(d); renderLight(d); renderFlow(d); renderBattery(d); renderStatus(d); renderDaily(d);
     const s = d.snapshot;
     if (s) $("last-poll").textContent = "останнє опитування: " + new Date(s.ts).toLocaleTimeString("uk-UA");
+    ok = true;
   } catch (e) { console.warn(e); }
   try { renderSchedule(await getJSON("/api/schedule")); } catch (e) { console.warn(e); }
   loadHistory();
+  return ok;
 }
 
 $("hist-seg").addEventListener("click", (e) => {
@@ -278,5 +281,9 @@ $("hist-seg").addEventListener("click", (e) => {
   b.classList.add("active"); histHours = +b.dataset.h; loadHistory();
 });
 
-refresh();
-setInterval(refresh, 60000);
+// Оновлення раз на 60 с; якщо запит даних не вдався (напр. перезапуск сервера) —
+// повторна спроба вже за 5 с, щоб дашборд швидко відновлювався.
+(async function loop() {
+  const ok = await refresh();
+  setTimeout(loop, ok ? 60000 : 5000);
+})();
