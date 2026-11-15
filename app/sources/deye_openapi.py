@@ -159,6 +159,14 @@ class DeyeOpenApiSource(InverterSource):
         daily_dis = f("DailyDischargingEnergy")
         daily_imp = f("DailyEnergyPurchased")
         daily_exp = f("DailyGridFeedIn")
+        # --- Детальні дані BMS батарей (зведено по банку) ---
+        bms_charge_voltage = f("BMSChargeVoltage")
+        bms_charge_current_limit = f("ChargeCurrentLimit")
+        bms_discharge_current_limit = f("DischargeCurrentLimit")
+        battery_rated_capacity_ah = f("BatteryRatedCapacity")
+        bms_firmware = data.get("LithiumBatteryVersionNumber") or None
+        total_charge_kwh = f("TotalChargeEnergy")
+        total_discharge_kwh = f("TotalDischargeEnergy")
 
         # «Світло є/немає»: надійно — за реле мережі; інакше за напругою.
         relay = str(data.get("GridRelayStatus") or "").strip().lower()
@@ -204,5 +212,12 @@ class DeyeOpenApiSource(InverterSource):
             daily_discharge_kwh=daily_dis,
             daily_grid_import_kwh=daily_imp,
             daily_grid_export_kwh=daily_exp,
+            bms_charge_voltage=bms_charge_voltage,
+            bms_charge_current_limit=bms_charge_current_limit,
+            bms_discharge_current_limit=bms_discharge_current_limit,
+            battery_rated_capacity_ah=battery_rated_capacity_ah,
+            bms_firmware=bms_firmware,
+            total_charge_kwh=total_charge_kwh,
+            total_discharge_kwh=total_discharge_kwh,
             raw=data,
         )

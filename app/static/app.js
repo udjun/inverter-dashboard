@@ -193,6 +193,30 @@ function renderDaily(d) {
   ].join("");
 }
 
+/* ---------------- battery detail (BMS) ---------------- */
+function renderBms(d) {
+  const s = d.snapshot; const el = $("bms-tiles");
+  if (!el) return;
+  if (!s) { el.innerHTML = '<p class="muted">Немає даних</p>'; return; }
+  const t = (name, valHtml, note) =>
+    `<div class="st-tile"><div class="st-top"><span class="st-name">${name}</span></div>
+     <div class="st-val">${valHtml}</div><div class="st-note">${note || ""}</div></div>`;
+  const num = (v, dp = 0, u = "") =>
+    (v == null ? "—" : `${v.toFixed(dp)}${u ? `<span class="u">${u}</span>` : ""}`);
+  el.innerHTML = [
+    t("Цикли (оцінка)",
+      s.equivalent_cycles == null ? "—" : `${s.equivalent_cycles.toFixed(1)}`,
+      "сум. розряд ÷ ємність"),
+    t("Всього заряджено", num(s.total_charge_kwh, 1, "кВт·год"), "за весь час"),
+    t("Всього розряджено", num(s.total_discharge_kwh, 1, "кВт·год"), "за весь час"),
+    t("Ємність банку", num(s.battery_rated_capacity_ah, 0, "А·год"), "номінальна"),
+    t("Межа заряду", num(s.bms_charge_voltage, 1, "В"), "напруга BMS"),
+    t("Ліміт струму заряду", num(s.bms_charge_current_limit, 0, "А"), "BMS"),
+    t("Ліміт струму розряду", num(s.bms_discharge_current_limit, 0, "А"), "BMS"),
+    t("Прошивка BMS", s.bms_firmware || "—", "версія"),
+  ].join("");
+}
+
 /* ---------------- schedule ---------------- */
 function slotClass(st) {
   if (st === "yes") return "on"; if (st === "no") return "off";
@@ -265,7 +289,7 @@ async function refresh() {
   let ok = false;
   try {
     const d = await getJSON("/api/state");
-    renderHeader(d); renderLight(d); renderFlow(d); renderBattery(d); renderStatus(d); renderDaily(d);
+    renderHeader(d); renderLight(d); renderFlow(d); renderBattery(d); renderStatus(d); renderDaily(d); renderBms(d);
     const s = d.snapshot;
     if (s) $("last-poll").textContent = "останнє опитування: " + new Date(s.ts).toLocaleTimeString("uk-UA");
     ok = true;

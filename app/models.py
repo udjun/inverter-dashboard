@@ -43,6 +43,14 @@ class InverterSnapshot:
     daily_discharge_kwh: Optional[float] = None
     daily_grid_import_kwh: Optional[float] = None
     daily_grid_export_kwh: Optional[float] = None
+    # --- Детальні дані BMS батарей (зведено по банку) ---
+    bms_charge_voltage: Optional[float] = None       # межа напруги заряду, В
+    bms_charge_current_limit: Optional[float] = None  # ліміт струму заряду, А
+    bms_discharge_current_limit: Optional[float] = None  # ліміт струму розряду, А
+    battery_rated_capacity_ah: Optional[float] = None    # номінальна ємність, А·год
+    bms_firmware: Optional[str] = None               # версія прошивки BMS
+    total_charge_kwh: Optional[float] = None         # сумарно заряджено, кВт·год
+    total_discharge_kwh: Optional[float] = None      # сумарно розряджено, кВт·год
     raw: Dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -51,10 +59,18 @@ class InverterSnapshot:
             return None
         return round(self.battery_capacity_kwh * self.battery_soc / 100.0, 2)
 
+    @property
+    def equivalent_cycles(self) -> Optional[float]:
+        """Оцінка еквівалентних повних циклів: сумарний розряд / ємність банку."""
+        if self.total_discharge_kwh is None or not self.battery_capacity_kwh:
+            return None
+        return round(self.total_discharge_kwh / self.battery_capacity_kwh, 1)
+
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
         d["ts"] = self.ts.isoformat()
         d["battery_energy_kwh"] = self.battery_energy_kwh
+        d["equivalent_cycles"] = self.equivalent_cycles
         d.pop("raw", None)
         return d
 
