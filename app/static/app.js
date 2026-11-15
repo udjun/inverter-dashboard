@@ -211,8 +211,8 @@ function renderBms(d) {
     t("Всього розряджено", num(s.total_discharge_kwh, 1, "кВт·год"), "за весь час"),
     t("Ємність банку", num(s.battery_rated_capacity_ah, 0, "А·год"), "номінальна"),
     t("Межа заряду", num(s.bms_charge_voltage, 1, "В"), "напруга BMS"),
-    t("Ліміт струму заряду", num(s.bms_charge_current_limit, 0, "А"), "BMS"),
-    t("Ліміт струму розряду", num(s.bms_discharge_current_limit, 0, "А"), "BMS"),
+    t("Дозволений струм заряду", num(s.bms_charge_current_limit, 0, "А"), "макс. зараз (BMS)"),
+    t("Дозволений струм розряду", num(s.bms_discharge_current_limit, 0, "А"), "макс. зараз (BMS)"),
     t("Прошивка BMS", s.bms_firmware || "—", "версія"),
   ].join("");
 }
