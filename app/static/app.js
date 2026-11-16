@@ -20,7 +20,6 @@ function renderHeader(d) {
   $("date").textContent = now.toLocaleDateString("uk-UA",
     { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
     ", " + now.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
-  $("address").textContent = d.address || "";
   $("source-badge").textContent = "джерело: " + d.source;
   $("source-badge").className = "badge " + (d.online ? "ok" : "bad");
   const tg = $("tg-badge");
