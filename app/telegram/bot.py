@@ -45,10 +45,18 @@ class TelegramBot(Notifier):
     def __init__(self, settings: Settings,
                  status_cb: Optional[StrCallback] = None,
                  schedule_cb: Optional[StrCallback] = None,
-                 mute_cb: Optional[MuteCallback] = None):
+                 mute_cb: Optional[MuteCallback] = None,
+                 *, token: Optional[str] = None,
+                 chat_ids: Optional[List[str]] = None,
+                 enabled: Optional[bool] = None,
+                 commands_enabled: bool = True):
         self.s = settings
-        self.token = settings.telegram_bot_token.strip()
-        self.chat_ids = list(settings.telegram_chat_ids)
+        # token/chat_ids можна перевизначити (другий бот для окремого каналу).
+        self.token = (token if token is not None else settings.telegram_bot_token).strip()
+        self.chat_ids = list(chat_ids if chat_ids is not None else settings.telegram_chat_ids)
+        # Для другого бота вмикання не залежить від основного TELEGRAM_ENABLED.
+        self._enabled_override = enabled
+        self.commands_enabled = commands_enabled
         # Власник (може керувати /mute) — перший chat_id у списку.
         self.owner_id = self.chat_ids[0] if self.chat_ids else ""
         self.status_cb = status_cb
@@ -62,7 +70,8 @@ class TelegramBot(Notifier):
 
     @property
     def enabled(self) -> bool:
-        return bool(self.s.telegram_enabled and self.token and self.chat_ids)
+        gate = self.s.telegram_enabled if self._enabled_override is None else self._enabled_override
+        return bool(gate and self.token and self.chat_ids)
 
     @property
     def _api(self) -> str:
@@ -75,8 +84,10 @@ class TelegramBot(Notifier):
             return
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(35.0))
         self._tasks.append(asyncio.create_task(self._sender_worker(), name="tg-sender"))
-        self._tasks.append(asyncio.create_task(self._command_worker(), name="tg-commands"))
-        log.info("Telegram-бот запущено (отримувачі: %s).", ", ".join(self.chat_ids))
+        if self.commands_enabled:
+            self._tasks.append(asyncio.create_task(self._command_worker(), name="tg-commands"))
+        log.info("Telegram-бот запущено (отримувачі: %s%s).",
+                 ", ".join(self.chat_ids), "" if self.commands_enabled else ", лише надсилання")
 
     async def stop(self) -> None:
         for t in self._tasks:

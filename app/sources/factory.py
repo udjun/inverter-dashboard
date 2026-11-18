@@ -16,4 +16,8 @@ def build_source(settings: Settings) -> InverterSource:
     if name == "deye_openapi":
         from .deye_openapi import DeyeOpenApiSource
         return DeyeOpenApiSource(settings)
-    raise ValueError(f"Невідоме DATA_SOURCE: {name!r} (demo|deye_account|deye_openapi)")
+    if name == "deye_local":
+        from .deye_local import DeyeLocalSource
+        return DeyeLocalSource(settings)
+    raise ValueError(
+        f"Невідоме DATA_SOURCE: {name!r} (demo|deye_account|deye_openapi|deye_local)")

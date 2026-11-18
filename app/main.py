@@ -18,9 +18,9 @@ from . import db
 from .config import get_settings
 from .formatters import (battery_runtime_hours, schedule_text, status_text,
                          usable_energy_kwh)
-from .notify_engine import NotifyEngine
+from .notify_engine import NotifyEngine, OutageReminder
 from .polling import Poller
-from .schedule.factory import build_schedule_provider
+from .schedule.factory import build_schedule_provider, build_schedule2_provider
 from .sources.factory import build_source
 from .telegram.bot import TelegramBot
 
@@ -42,6 +42,18 @@ logging.basicConfig(
 log = logging.getLogger("main")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Без кешування: браузер щоразу перевіряє свіжість файлів (304, якщо не
+# змінилися). Інакше мобільні браузери підхоплюють старий app.js/CSS і
+# дашборд ламається після оновлення.
+_NO_CACHE = "no-cache, must-revalidate"
+
+
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = _NO_CACHE
+        return resp
 
 
 class AppState:
@@ -65,7 +77,39 @@ async def lifespan(app: FastAPI):
 
     telegram = TelegramBot(settings)
     engine = NotifyEngine(settings, telegram)
-    poller = Poller(settings, source, schedule_provider, engine, telegram)
+
+    # Другий графік (інша адреса) + окремий бот/канал: лише нагадування
+    # «за N хв до відключення». Вмикається, лише коли задано токен і чат.
+    schedule2_provider = None
+    reminder2 = None
+    telegram2 = None
+    if settings.schedule2_enabled and settings.schedule2_telegram_bot_token \
+            and settings.schedule2_telegram_chat_ids:
+        schedule2_provider = build_schedule2_provider(settings)
+        telegram2 = TelegramBot(
+            settings,
+            token=settings.schedule2_telegram_bot_token,
+            chat_ids=settings.schedule2_telegram_chat_ids,
+            enabled=True,
+            commands_enabled=False,
+        )
+        reminder2 = OutageReminder(
+            notifier=telegram2,
+            reminder_minutes=settings.schedule2_reminder_minutes,
+            timezone_name=settings.timezone,
+            label=settings.schedule2_label,
+            queue=settings.schedule2_queue,
+            key_prefix="reminder2",
+        )
+        log.info("Другий графік увімкнено: %s (черга %s), нагадування за %s хв",
+                 settings.schedule2_provider, settings.schedule2_queue,
+                 settings.schedule2_reminder_minutes)
+    elif settings.schedule2_enabled:
+        log.info("SCHEDULE2_ENABLED=true, але не задано токен/чат другого бота — "
+                 "другий канал вимкнено.")
+
+    poller = Poller(settings, source, schedule_provider, engine, telegram,
+                    schedule2_provider=schedule2_provider, reminder2=reminder2)
 
     # Команди бота використовують актуальні дані поллера.
     async def status_cb() -> str:
@@ -86,6 +130,8 @@ async def lifespan(app: FastAPI):
     state.telegram = telegram
 
     await telegram.start()
+    if telegram2 is not None:
+        await telegram2.start()
     await poller.run_once()     # перше опитування одразу, щоб дашборд не був порожнім
     poller.start()
     log.info("Готово. Дашборд: http://localhost:%s", settings.port)
@@ -94,8 +140,12 @@ async def lifespan(app: FastAPI):
     finally:
         await poller.stop()
         await telegram.stop()
+        if telegram2 is not None:
+            await telegram2.stop()
         await source.aclose()
         await schedule_provider.aclose()
+        if schedule2_provider is not None:
+            await schedule2_provider.aclose()
 
 
 app = FastAPI(title="Deye Inverter Dashboard", lifespan=lifespan)
@@ -125,7 +175,8 @@ async def basic_auth(request: Request, call_next):
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html",
+                        headers={"Cache-Control": _NO_CACHE})
 
 
 @app.get("/api/state")
@@ -207,4 +258,4 @@ async def api_health():
             "telegram_enabled": state.telegram.enabled}
 
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")

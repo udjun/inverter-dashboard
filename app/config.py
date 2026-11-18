@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     )
 
     # --- Загальне ---
-    data_source: str = Field("demo", description="demo | deye_account | deye_openapi")
+    data_source: str = Field(
+        "demo", description="demo | deye_account | deye_openapi | deye_local")
     host: str = "0.0.0.0"
     port: int = 8080
     poll_interval_seconds: int = 60
@@ -60,6 +61,13 @@ class Settings(BaseSettings):
     deye_openapi_password: str = ""
     deye_openapi_station_id: str = ""
 
+    # --- Джерело: deye_local (пряме читання логера по LAN, Modbus-TCP) ---
+    deye_local_host: str = ""               # локальна IP Wi-Fi-логера (напр. 192.168.1.234)
+    deye_local_serial: str = ""             # серійний номер логера (число)
+    deye_local_port: int = 8899
+    deye_local_mb_slave_id: int = 1
+    deye_local_timeout_seconds: int = 8
+
     # --- Графік відключень ---
     schedule_provider: str = "dtek_krem_bridge"
     schedule_url: str = (
@@ -70,6 +78,25 @@ class Settings(BaseSettings):
     schedule_queue: str = "2.2"
     schedule_refresh_seconds: int = 900
     schedule_max_age_hours: int = 6
+
+    # --- Другий графік (інша адреса) + окремий канал сповіщень ---
+    # Незалежний від основного: своє джерело, своя черга та окремий бот/чат.
+    # Надсилає ЛИШЕ нагадування «за N хв до відключення» згідно графіка.
+    schedule2_enabled: bool = False
+    schedule2_provider: str = "yasno_kyiv_bridge"
+    schedule2_url: str = (
+        "https://raw.githubusercontent.com/Baskerville42/outage-data-ua/"
+        "main/data/kyiv.json"
+    )
+    schedule2_region: str = "kyiv"
+    schedule2_queue: str = "GPV54.1"           # ГПВ-група YASNO (Київ-місто)
+    schedule2_label: str = ""                   # підпис адреси у тексті (необов'язково)
+    schedule2_reminder_minutes: int = 15
+    schedule2_refresh_seconds: int = 900
+    schedule2_max_age_hours: int = 24
+    # Окремий бот + отримувач (не пов'язані з основним каналом).
+    schedule2_telegram_bot_token: str = ""
+    schedule2_telegram_chat_id: str = ""
 
     # --- Telegram ---
     telegram_enabled: bool = False
@@ -104,6 +131,11 @@ class Settings(BaseSettings):
     def telegram_chat_ids(self) -> List[str]:
         """Список дозволених chat_id (TELEGRAM_CHAT_ID — один або кілька через кому)."""
         return [p.strip() for p in str(self.telegram_chat_id).split(",") if p.strip()]
+
+    @property
+    def schedule2_telegram_chat_ids(self) -> List[str]:
+        """Отримувачі другого каналу (SCHEDULE2_TELEGRAM_CHAT_ID — через кому)."""
+        return [p.strip() for p in str(self.schedule2_telegram_chat_id).split(",") if p.strip()]
 
 
 @lru_cache

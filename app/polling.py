@@ -22,15 +22,21 @@ log = logging.getLogger("poller")
 class Poller:
     def __init__(self, settings: Settings, source: InverterSource,
                  schedule_provider: ScheduleProvider, engine: NotifyEngine,
-                 telegram: Optional[TelegramBot] = None):
+                 telegram: Optional[TelegramBot] = None,
+                 schedule2_provider: Optional[ScheduleProvider] = None,
+                 reminder2=None):
         self.s = settings
         self.source = source
         self.schedule_provider = schedule_provider
         self.engine = engine
         self.telegram = telegram
+        # Другий, незалежний графік + нагадування в окремий канал.
+        self.schedule2_provider = schedule2_provider
+        self.reminder2 = reminder2
         self.latest: Optional[InverterSnapshot] = None
         self.latest_error: Optional[str] = None
         self.latest_schedule: Optional[ScheduleResult] = None
+        self.latest_schedule2: Optional[ScheduleResult] = None
         self._task: Optional[asyncio.Task] = None
         self._last_purge: Optional[date] = None
 
@@ -54,6 +60,19 @@ class Poller:
             self.engine.process(snap, self.latest_schedule)
         except Exception as exc:  # noqa: BLE001
             log.exception("Помилка рушія сповіщень: %s", exc)
+
+        # Другий графік + нагадування в окремий канал (повністю ізольовано:
+        # будь-який збій тут не впливає на основне опитування й сповіщення).
+        if self.schedule2_provider is not None:
+            try:
+                self.latest_schedule2 = await self.schedule2_provider.fetch()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Помилка графіка2: %s", exc)
+            if self.reminder2 is not None and self.latest_schedule2 is not None:
+                try:
+                    self.reminder2.process(self.latest_schedule2)
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("Помилка нагадувань2: %s", exc)
 
         # раз на добу чистимо стару історію
         today = datetime.now().date()

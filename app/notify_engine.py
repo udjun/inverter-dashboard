@@ -299,3 +299,66 @@ class NotifyEngine:
         pruned = [k for k in sent_keys if k.split("|")[0] in {d.date for d in schedule.days}]
         if changed or len(pruned) != len(sent_keys):
             self.store.set("reminder_sent", pruned)
+
+
+class OutageReminder:
+    """Окрема, незалежна гілка сповіщень: лише нагадування «за N хв до
+    відключення» для іншого графіка/адреси, у свій канал (свій notifier).
+
+    Дедуплікація — у SQLite під власним ключем (key_prefix), тож після
+    перезапуску дублів немає. Жодних інших типів сповіщень не надсилає.
+    """
+
+    def __init__(self, notifier: Notifier, reminder_minutes: int,
+                 timezone_name: str, label: str = "", queue: str = "",
+                 key_prefix: str = "reminder2", store: Optional[Store] = None):
+        self.notifier = notifier
+        self.reminder_minutes = reminder_minutes
+        self.tz = timezone_name
+        self.label = label
+        self.queue = queue
+        self.key = f"{key_prefix}_sent"
+        self.store = store or DbStore()
+
+    def _now(self) -> datetime:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(self.tz))
+
+    def process(self, schedule: Optional[ScheduleResult],
+                now: Optional[datetime] = None) -> List[str]:
+        sent: List[str] = []
+        if schedule is None or not schedule.days:
+            return sent
+        now = now or self._now()
+        sent_keys = set(self.store.get(self.key, []) or [])
+        changed = False
+        where = f" ({self.label})" if self.label else ""
+        for day in schedule.days:
+            try:
+                day_date = datetime.fromisoformat(day.date).date()
+            except ValueError:
+                continue
+            prev_off = False
+            for slot in day.slots:
+                block_start = slot.is_off and not prev_off
+                prev_off = slot.is_off
+                if not block_start:
+                    continue
+                start_dt = datetime.combine(day_date, datetime.min.time(),
+                                            tzinfo=now.tzinfo).replace(hour=slot.hour)
+                delta = (start_dt - now).total_seconds() / 60.0
+                k = f"{day.date}|{slot.start}"
+                if 0 < delta <= self.reminder_minutes and k not in sent_keys:
+                    sent_keys.add(k)
+                    changed = True
+                    when = "сьогодні" if day_date == now.date() else "завтра"
+                    msg = (f"⏰ <b>За {int(round(delta))} хв планове відключення</b>{where}\n"
+                           f"О {slot.start} ({when}).")
+                    self.notifier.enqueue(msg)
+                    sent.append(msg)
+        # прибрати ключі минулих днів
+        valid_dates = {d.date for d in schedule.days}
+        pruned = [k for k in sent_keys if k.split("|")[0] in valid_dates]
+        if changed or len(pruned) != len(sent_keys):
+            self.store.set(self.key, pruned)
+        return sent
