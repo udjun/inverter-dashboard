@@ -292,8 +292,7 @@ class NotifyEngine:
                     sent_keys.add(key)
                     changed = True
                     self._emit(sent, (f"⏰ <b>За {int(round(delta))} хв планове відключення</b>\n"
-                                      f"О {slot.start} (черга {schedule.queue}, "
-                                      f"{'сьогодні' if day_date == now.date() else 'завтра'})."),
+                                      f"О {slot.start} (черга {schedule.queue})."),
                                muted)
         # прибрати застарілі ключі (минулі дні)
         pruned = [k for k in sent_keys if k.split("|")[0] in {d.date for d in schedule.days}]
