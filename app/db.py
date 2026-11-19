@@ -48,6 +48,28 @@ def init_db() -> None:
             )
             """
         )
+        # Добові підсумки — один рядок на добу, зберігаються НАЗАВЖДИ
+        # (на відміну від history, яку чистимо). Для сезонної статистики:
+        #   hours_on_battery  — скільки годин будинок був без мережі;
+        #   *_kwh             — добові лічильники інвертора (пік за добу = кінець доби);
+        #   total_*_kwh       — лічильники «за весь час» на кінець доби.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS daily_summary (
+                date TEXT PRIMARY KEY,
+                hours_on_battery REAL NOT NULL DEFAULT 0,
+                charge_kwh REAL,
+                discharge_kwh REAL,
+                import_kwh REAL,
+                export_kwh REAL,
+                consumption_kwh REAL,
+                pv_kwh REAL,
+                total_charge_kwh REAL,
+                total_discharge_kwh REAL,
+                updated_at TEXT
+            )
+            """
+        )
         conn.commit()
 
 
@@ -107,6 +129,81 @@ def get_history(hours: int = 24) -> List[dict]:
         rows = conn.execute(
             "SELECT * FROM history WHERE ts >= ? ORDER BY ts ASC", (since,)
         ).fetchall()
+    return [dict(r) for r in rows]
+
+
+# ----- добові підсумки (вічні) -----
+
+def roll_daily(snap: InverterSnapshot,
+               prev_ts: Optional[datetime],
+               prev_grid: Optional[bool],
+               max_gap_seconds: float = 300.0) -> None:
+    """Оновити підсумок за добу знімка.
+
+    - hours_on_battery нарощуємо реальним інтервалом між знімками, якщо на
+      попередньому знімку мережі не було (prev_grid=False). Великі прогалини
+      (сервіс лежав > max_gap) ігноруємо, щоб не рахувати простій як «на батареї».
+    - добові лічильники беремо через MAX: протягом доби вони лише зростають,
+      опівночі скидаються, тож MAX за добу = значення перед скиданням (кінець доби).
+    """
+    add_hours = 0.0
+    if prev_ts is not None and prev_grid is False:
+        delta = (snap.ts - prev_ts).total_seconds()
+        if 0 < delta <= max_gap_seconds:
+            add_hours = delta / 3600.0
+
+    day = snap.ts.date().isoformat()
+    now_iso = snap.ts.isoformat(timespec="seconds")
+
+    def v(x: Optional[float]) -> float:
+        return float(x) if x is not None else 0.0
+
+    with _lock, _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO daily_summary
+              (date, hours_on_battery, charge_kwh, discharge_kwh, import_kwh,
+               export_kwh, consumption_kwh, pv_kwh, total_charge_kwh,
+               total_discharge_kwh, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(date) DO UPDATE SET
+              hours_on_battery    = hours_on_battery + excluded.hours_on_battery,
+              charge_kwh          = MAX(charge_kwh,          excluded.charge_kwh),
+              discharge_kwh       = MAX(discharge_kwh,       excluded.discharge_kwh),
+              import_kwh          = MAX(import_kwh,          excluded.import_kwh),
+              export_kwh          = MAX(export_kwh,          excluded.export_kwh),
+              consumption_kwh     = MAX(consumption_kwh,     excluded.consumption_kwh),
+              pv_kwh              = MAX(pv_kwh,              excluded.pv_kwh),
+              total_charge_kwh    = MAX(total_charge_kwh,    excluded.total_charge_kwh),
+              total_discharge_kwh = MAX(total_discharge_kwh, excluded.total_discharge_kwh),
+              updated_at          = excluded.updated_at
+            """,
+            (
+                day, add_hours,
+                v(snap.daily_charge_kwh), v(snap.daily_discharge_kwh),
+                v(snap.daily_grid_import_kwh), v(snap.daily_grid_export_kwh),
+                v(snap.daily_consumption_kwh), v(snap.daily_pv_kwh),
+                v(snap.total_charge_kwh), v(snap.total_discharge_kwh),
+                now_iso,
+            ),
+        )
+        conn.commit()
+
+
+def get_daily_summary(days: Optional[int] = None) -> List[dict]:
+    """Добові підсумки, найновіші зверху. days=None — усі."""
+    with _lock, _connect() as conn:
+        if days is None:
+            rows = conn.execute(
+                "SELECT * FROM daily_summary ORDER BY date DESC"
+            ).fetchall()
+        else:
+            since = (datetime.now().astimezone().date()
+                     - timedelta(days=days)).isoformat()
+            rows = conn.execute(
+                "SELECT * FROM daily_summary WHERE date >= ? ORDER BY date DESC",
+                (since,),
+            ).fetchall()
     return [dict(r) for r in rows]
 
 

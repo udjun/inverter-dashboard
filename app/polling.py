@@ -39,6 +39,9 @@ class Poller:
         self.latest_schedule2: Optional[ScheduleResult] = None
         self._task: Optional[asyncio.Task] = None
         self._last_purge: Optional[date] = None
+        # Для добових підсумків: попередній знімок (час + чи була мережа).
+        self._prev_ts: Optional[datetime] = None
+        self._prev_grid: Optional[bool] = None
 
     async def run_once(self) -> None:
         snap: Optional[InverterSnapshot] = None
@@ -47,6 +50,12 @@ class Poller:
             self.latest = snap
             self.latest_error = None
             db.add_history(snap)
+            try:
+                db.roll_daily(snap, self._prev_ts, self._prev_grid)
+            except Exception:  # noqa: BLE001 — підсумки не повинні ламати опитування
+                log.exception("Помилка оновлення добових підсумків")
+            self._prev_ts = snap.ts
+            self._prev_grid = bool(snap.grid_present)
         except Exception as exc:  # noqa: BLE001
             self.latest_error = str(exc)
             log.warning("Помилка опитування джерела (%s): %s", self.source.name, exc)

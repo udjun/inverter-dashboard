@@ -220,6 +220,14 @@ async def api_history(hours: int = 24):
     return JSONResponse({"rows": db.get_history(hours=hours)})
 
 
+@app.get("/api/daily")
+async def api_daily(days: int = 0):
+    """Добові підсумки (вічні). days=0 — усі наявні; інакше за N останніх діб."""
+    rows = db.get_daily_summary(days=None if days <= 0 else days)
+    total_hours = round(sum(r.get("hours_on_battery") or 0 for r in rows), 1)
+    return JSONResponse({"rows": rows, "total_hours_on_battery": total_hours})
+
+
 def _is_local(host: str) -> bool:
     if host in ("localhost", ""):
         return host == "localhost"
