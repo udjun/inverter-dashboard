@@ -186,7 +186,7 @@ class NotifyEngine:
             self.store.set("light_candidate_count", 0)
             volt = snap.grid_voltage
             if cur:
-                msg = (f"🟢 <b>Світло з'явилося, дякуємо ДТЕК</b>\n"
+                msg = (f"🟢 <b>Світло з'явилося</b>\n"
                        f"Відключення тривало {dur}.")
                 if volt:
                     msg += f"\nНапруга мережі: {volt:.0f} В."
