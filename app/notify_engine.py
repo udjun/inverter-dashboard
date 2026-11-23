@@ -68,6 +68,18 @@ def _fmt_duration(td: timedelta) -> str:
     return f"{m} хв"
 
 
+def _block_start_hm(slot) -> tuple:
+    """Фактичний час початку відключення (година, хвилина) для слота, що
+    відкриває блок.
+
+    Статуси ``second``/``msecond`` означають «світла немає ДРУГІ 30 хв»,
+    тобто відключення починається о HH:30, а не о HH:00. Для решти
+    off-статусів (``no``, ``first``) блок починається на початку години.
+    """
+    minute = 30 if getattr(slot, "status", "") in ("second", "msecond") else 0
+    return slot.hour, minute
+
+
 class NotifyEngine:
     def __init__(self, settings: Settings, notifier: Notifier,
                  store: Optional[Store] = None):
@@ -299,17 +311,19 @@ class NotifyEngine:
                 prev_off = slot.is_off
                 if not block_start:
                     continue
+                sh, sm = _block_start_hm(slot)
                 start_dt = datetime.combine(day_date, datetime.min.time(),
-                                            tzinfo=now.tzinfo).replace(hour=slot.hour)
+                                            tzinfo=now.tzinfo).replace(hour=sh, minute=sm)
                 delta = (start_dt - now).total_seconds() / 60.0
-                key = f"{day.date}|{slot.start}"
+                start_label = f"{sh:02d}:{sm:02d}"
+                key = f"{day.date}|{start_label}"
                 if day_date >= now.date():
                     keep.add(key)
                 if 0 < delta <= reminder and key not in sent_keys:
                     sent_keys.add(key)
                     changed = True
                     self._emit(sent, (f"⏰ <b>За {int(round(delta))} хв планове відключення</b>\n"
-                                      f"О {slot.start} (черга {schedule.queue})."),
+                                      f"О {start_label} (черга {schedule.queue})."),
                                muted)
         # прибрати застарілі ключі (минулі дні)
         pruned = [k for k in sent_keys if k.split("|")[0] in {d.date for d in schedule.days}]
