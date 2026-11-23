@@ -117,7 +117,7 @@ class NotifyEngine:
         self._handle_connection(True, now, sent, muted)
         self._handle_light(snap, now, sent, muted)
         self._handle_battery(snap, sent, muted)
-        self._handle_system(snap, sent, muted)
+        self._handle_system(snap, sent, muted, now)
         if schedule is not None:
             self._handle_reminder(schedule, now, sent, muted)
         return sent
@@ -227,15 +227,29 @@ class NotifyEngine:
             self.store.set("battery_fired", sorted(fired, reverse=True))
 
     # ---- перегрів / напруга мережі (латч із гістерезисом) ----
-    def _latch(self, key: str, fire: bool, clear: bool, make_msg, sent, muted) -> None:
+    def _latch(self, key: str, fire: bool, clear: bool, make_msg, sent, muted,
+               cooldown_minutes: int = 0, now: Optional[datetime] = None) -> None:
         fired = bool(self.store.get(key, False))
         if not fired and fire:
             self.store.set(key, True)
+            # Кулдаун: якщо нещодавно вже слали це сповіщення — мовчимо
+            # (латч ставимо, щоб не слати на кожному опитуванні).
+            if cooldown_minutes > 0:
+                now = now or self._now()
+                last_s = self.store.get(key + "_last_ts")
+                if last_s:
+                    try:
+                        if (now - datetime.fromisoformat(last_s)).total_seconds() < cooldown_minutes * 60:
+                            return
+                    except ValueError:
+                        pass
+                self.store.set(key + "_last_ts", now.isoformat())
             self._emit(sent, make_msg(), muted)
         elif fired and clear:
             self.store.set(key, False)
 
-    def _handle_system(self, snap: InverterSnapshot, sent: List[str], muted: bool) -> None:
+    def _handle_system(self, snap: InverterSnapshot, sent: List[str], muted: bool,
+                       now: Optional[datetime] = None) -> None:
         it = snap.inverter_temp
         if it is not None:
             warn = self.s.inverter_temp_warn_c
@@ -251,12 +265,15 @@ class NotifyEngine:
         if snap.grid_present and snap.grid_voltage is not None:
             v = snap.grid_voltage
             vmax, vmin = self.s.grid_voltage_max, self.s.grid_voltage_min
+            cd = self.s.grid_voltage_alert_cooldown_minutes
             self._latch("sys_grid_v_high", v > vmax, v <= vmax - 3,
                         lambda: (f"⚡ <b>Висока напруга мережі</b>\n"
-                                 f"{v:.0f} В."), sent, muted)
+                                 f"{v:.0f} В."), sent, muted,
+                        cooldown_minutes=cd, now=now)
             self._latch("sys_grid_v_low", v < vmin, v >= vmin + 3,
                         lambda: (f"⚡ <b>Низька напруга мережі</b>\n"
-                                 f"{v:.0f} В."), sent, muted)
+                                 f"{v:.0f} В."), sent, muted,
+                        cooldown_minutes=cd, now=now)
         else:
             # немає мережі — скидаємо прапорці напруги
             self.store.set("sys_grid_v_high", False)

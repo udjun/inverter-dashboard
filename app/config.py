@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     battery_temp_warn_c: int = 50
     grid_voltage_min: int = 207
     grid_voltage_max: int = 253
+    # Мін. інтервал між повторними сповіщеннями про напругу мережі (хв):
+    # під час брауноту напруга скаче через поріг — щоб не спамити, після
+    # сповіщення наступне того ж типу шлемо не раніше ніж через стільки хв.
+    grid_voltage_alert_cooldown_minutes: int = 30
 
     @property
     def battery_thresholds(self) -> List[int]:
