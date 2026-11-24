@@ -234,10 +234,11 @@ function renderSchedule(d) {
   if (d.error) m.push("⚠️ " + d.error);
   $("schedule-meta").textContent = m.join(" · ");
   const wrap = $("schedule-days"); wrap.innerHTML = "";
-  (d.days || []).forEach((day) => {
+  // Показуємо лише сьогодні — графік динамічний, завтрашній часто змінюється.
+  (d.days || []).slice(0, 1).forEach((day) => {
     const bar = day.slots.map((x) =>
       `<div class="slot ${slotClass(x.status)}" title="${x.start}–${x.end}: ${statusText(x.status)}"></div>`).join("");
-    const hours = [0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => `<span>${String(h).padStart(2, "0")}</span>`).join("");
+    const hours = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24].map((h) => `<span>${String(h).padStart(2, "0")}</span>`).join("");
     const div = document.createElement("div"); div.className = "sched-day";
     div.innerHTML = `<div class="day-title">${day.label} <span class="muted small">(${day.date})</span></div>
       <div class="sched-bar">${bar}</div><div class="sched-hours">${hours}</div>`;

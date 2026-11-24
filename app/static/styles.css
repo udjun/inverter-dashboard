@@ -122,13 +122,13 @@ body {
 .sched-day .day-title { font-weight: 700; margin-bottom: 6px; }
 .sched-bar { display: flex; height: 28px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
 .sched-bar .slot { flex: 1; }
-.slot.on { background: #27412e; } .slot.off { background: var(--red); }
-.slot.maybe { background: var(--yellow); } .slot.half { background: var(--orange); }
+.slot.on { background: var(--green); } .slot.off { background: var(--red); }
+.slot.maybe { background: var(--yellow); } .slot.half { background: var(--red); }
 .sched-hours { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 3px; }
 .legend { display: flex; gap: 14px; margin-top: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .legend i.sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
-.sw.on { background: #27412e; } .sw.off { background: var(--red); }
-.sw.maybe { background: var(--yellow); } .sw.half { background: var(--orange); } .sw.line-soc { background: var(--accent); }
+.sw.on { background: var(--green); } .sw.off { background: var(--red); }
+.sw.maybe { background: var(--yellow); } .sw.half { background: var(--red); } .sw.line-soc { background: var(--accent); }
 
 /* ---- History ---- */
 .hist-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
