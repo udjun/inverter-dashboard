@@ -46,6 +46,10 @@ STOP_MSG = ("⛔ <b>Зарядку авто зупинено</b>\n"
             "Дім перейшов на акумулятори.")
 START_MSG = ("🟢🚗 <b>Зарядку авто відновлено</b>\n"
              "Повернулась мережа.")
+# Авто підключили під час відключення (сесії не було) — після повернення
+# світла станція розблокувалась і зарядка реально почалась.
+BEGIN_MSG = ("🟢🚗 <b>Зарядку авто розпочато</b>\n"
+             "Повернулась мережа.")
 
 
 class ChargerController:
@@ -66,9 +70,14 @@ class ChargerController:
         self._locked_by_us = self._load_locked_flag()
         # Чи заблокували ми активну сесію зарядки (persist у kv).
         self._session_interrupted = self._load_bool(_KV_SESSION_INTERRUPTED)
+        self.start_watch_seconds = max(0, int(
+            getattr(settings, "charger_start_watch_seconds", 180) or 0))
         self._absent_count = 0                       # підтвердження відсутності мережі
         self._grid_back_ts: Optional[datetime] = None  # коли мережа повернулась
         self._last_record_ts: Optional[datetime] = None  # коли востаннє писали лічильник
+        # До цього часу стежимо, чи почалась зарядка після розблокування
+        # (авто могли підключити під час відключення). None — не стежимо.
+        self._start_watch_until: Optional[datetime] = None
 
     # ---- службове ----
     def _now(self) -> datetime:
@@ -220,6 +229,7 @@ class ChargerController:
 
     async def _on_grid_absent(self) -> None:
         self._grid_back_ts = None
+        self._start_watch_until = None   # світло знову зникло — не стежимо за стартом
         self._absent_count += 1
         if self._absent_count < self.confirm:
             return
@@ -248,6 +258,10 @@ class ChargerController:
 
     async def _on_grid_present(self) -> None:
         self._absent_count = 0
+        # Спостереження «чи почалась зарядка» після розблокування — незалежно
+        # від стану блокування (на цей момент станцію вже розблоковано).
+        if self._start_watch_until is not None:
+            await self._check_charging_started()
         if not self._locked_by_us:
             self._grid_back_ts = None
             return
@@ -264,7 +278,28 @@ class ChargerController:
             return  # не вдалось — повторимо наступного циклу
         self._save_locked_flag(False)
         self._grid_back_ts = None
-        # «Відновлено» шлемо лише якщо раніше обірвали активну зарядку.
         if self._session_interrupted:
+            # Була перервана активна зарядка — одразу «відновлено».
             self._notify(START_MSG)
+            self._start_watch_until = None
+        elif self.start_watch_seconds > 0:
+            # Сесії не було, але авто могли підключити під час відключення —
+            # постежимо, чи реально почнеться зарядка після розблокування.
+            self._start_watch_until = self._now() + timedelta(
+                seconds=self.start_watch_seconds)
         self._save_session_interrupted(False)
+
+    async def _check_charging_started(self) -> None:
+        """Після розблокування стежимо, чи почалась зарядка, і якщо так —
+        шлемо «розпочато» (для авто, підключеного під час відключення)."""
+        if self._start_watch_until is None:
+            return
+        if self._now() >= self._start_watch_until:
+            self._start_watch_until = None    # вікно вийшло — тиша
+            return
+        d = await self.fetch_status()
+        if not d:
+            return
+        if self._is_charging(d):
+            self._start_watch_until = None
+            self._notify(BEGIN_MSG)
