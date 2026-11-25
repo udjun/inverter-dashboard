@@ -34,12 +34,18 @@ from .telegram.bot import Notifier
 log = logging.getLogger("charger")
 
 _KV_LOCKED_BY_US = "charger_locked_by_us"
+# Чи заблокували ми АКТИВНУ сесію зарядки (щоб при поверненні світла надіслати
+# «відновлено» лише в цьому випадку). Persist, щоб переживати рестарт сервісу.
+_KV_SESSION_INTERRUPTED = "charger_session_interrupted"
 
-# Тексти сповіщень (узгоджено з користувачем).
+# Тексти сповіщень (узгоджено з користувачем). Шлемо ЛИШЕ коли авто реально
+# заряджалось: зупинили активну зарядку -> STOP; відновили її -> START.
+# Якщо під час відключення зарядки не було, станцію блокуємо/розблоковуємо
+# мовчки (без сповіщень про стан станції).
 STOP_MSG = ("⛔ <b>Зарядку авто зупинено</b>\n"
-            "Дім перейшов на акумулятори (зникло світло).")
+            "Дім перейшов на акумулятори.")
 START_MSG = ("🟢🚗 <b>Зарядку авто відновлено</b>\n"
-             "Повернулась міська мережа.")
+             "Повернулась мережа.")
 
 
 class ChargerController:
@@ -58,6 +64,8 @@ class ChargerController:
         self._client: Optional[httpx.AsyncClient] = None
         # Чи саме ми заблокували зарядку через відключення (persist у kv).
         self._locked_by_us = self._load_locked_flag()
+        # Чи заблокували ми активну сесію зарядки (persist у kv).
+        self._session_interrupted = self._load_bool(_KV_SESSION_INTERRUPTED)
         self._absent_count = 0                       # підтвердження відсутності мережі
         self._grid_back_ts: Optional[datetime] = None  # коли мережа повернулась
         self._last_record_ts: Optional[datetime] = None  # коли востаннє писали лічильник
@@ -80,6 +88,34 @@ class ChargerController:
             db.kv_set(_KV_LOCKED_BY_US, bool(value))
         except Exception:  # noqa: BLE001
             log.exception("Зарядка: не вдалося зберегти стан блокування")
+
+    def _load_bool(self, key: str) -> bool:
+        try:
+            from . import db
+            return bool(db.kv_get(key, False))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _save_session_interrupted(self, value: bool) -> None:
+        self._session_interrupted = value
+        try:
+            from . import db
+            db.kv_set(_KV_SESSION_INTERRUPTED, bool(value))
+        except Exception:  # noqa: BLE001
+            log.exception("Зарядка: не вдалося зберегти стан сесії")
+
+    @staticmethod
+    def _is_charging(d: dict) -> bool:
+        """Чи реально йде зарядка зараз (за статусом станції)."""
+        try:
+            state = int(d.get("state") or 0)
+        except (TypeError, ValueError):
+            state = 0
+        try:
+            amp_ma = float(d.get("amp1") or 0)
+        except (TypeError, ValueError):
+            amp_ma = 0.0
+        return state == 3 or amp_ma >= 200.0   # >=0.2 A вважаємо активною зарядкою
 
     def _base(self) -> str:
         h = self.host
@@ -187,9 +223,10 @@ class ChargerController:
         self._absent_count += 1
         if self._absent_count < self.confirm:
             return
-        loc = await self._get_lock_state()
-        if loc is None:
+        d = await self.fetch_status()
+        if not d or d.get("loc") is None:
             return  # зарядка офлайн — спробуємо наступного циклу
+        loc = int(d.get("loc"))
         if loc == 1:
             # Вже заблоковано. Якщо це зробили ми раніше (і втратили прапорець
             # після рестарту) — підхопимо, щоб коректно розблокувати потім.
@@ -197,11 +234,17 @@ class ChargerController:
                 self._save_locked_flag(True)
             return
         # loc == 0 — зарядка дозволена під час відключення: блокуємо.
+        charging = self._is_charging(d)
         if await self._set_lock(1):
             newly = not self._locked_by_us
             self._save_locked_flag(True)
             if newly:
-                self._notify(STOP_MSG)
+                # Сповіщаємо лише якщо реально обірвали активну зарядку.
+                if charging:
+                    self._save_session_interrupted(True)
+                    self._notify(STOP_MSG)
+                else:
+                    self._save_session_interrupted(False)
 
     async def _on_grid_present(self) -> None:
         self._absent_count = 0
@@ -221,4 +264,7 @@ class ChargerController:
             return  # не вдалось — повторимо наступного циклу
         self._save_locked_flag(False)
         self._grid_back_ts = None
-        self._notify(START_MSG)
+        # «Відновлено» шлемо лише якщо раніше обірвали активну зарядку.
+        if self._session_interrupted:
+            self._notify(START_MSG)
+        self._save_session_interrupted(False)
