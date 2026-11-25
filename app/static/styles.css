@@ -91,6 +91,8 @@ body {
 
 /* ---- Battery ring ---- */
 .battery { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+/* Заголовок БАТАРЕЯ — окремим верхнім рядком, в одну лінію з іншими картками */
+.battery > h2 { flex: 0 0 100%; margin: 0 0 4px; }
 .bat-ring-wrap { position: relative; width: 140px; height: 140px; flex: none; }
 .bat-ring { width: 140px; height: 140px; transform: rotate(-90deg); }
 .bat-center { position: absolute; inset: 0; display: flex; flex-direction: column;
