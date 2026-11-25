@@ -248,8 +248,8 @@ async def api_charger():
         return JSONResponse({"enabled": True, "online": False,
                              "locked_by_us": ctrl.locked_by_us})
     loc = int(d.get("loc") or 0)
-    amp = round(float(d.get("amp1") or 0), 1)
-    volt = round(float(d.get("volt") or 0) / 10.0, 1)
+    amp = round(float(d.get("amp1") or 0) / 1000.0, 1)   # amp1 у мА -> А
+    volt = round(float(d.get("volt") or 0) / 10.0, 1)    # volt у 0.1 В -> В
     power_kw = round(amp * volt / 1000.0, 2) if amp > 0 else 0.0
     if loc == 1:
         status = "locked"
