@@ -278,6 +278,17 @@ async def api_charger_monthly():
     return JSONResponse({"enabled": True, "months": db.get_charger_monthly()})
 
 
+@app.get("/api/charge-temp")
+async def api_charge_temp(hours: int = 0):
+    """Діагностика: крива «температура батареї ↔ макс. ліміт струму заряду».
+    hours>0 — додати сирий лог за N останніх годин."""
+    curve = db.get_charge_temp_curve()
+    out = {"curve": curve, "points": sum(c.get("samples", 0) for c in curve)}
+    if hours > 0:
+        out["log"] = db.get_charge_temp_log(hours=hours)
+    return JSONResponse(out)
+
+
 def _is_local(host: str) -> bool:
     if host in ("localhost", ""):
         return host == "localhost"

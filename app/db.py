@@ -70,6 +70,20 @@ def init_db() -> None:
             )
             """
         )
+        # Діагностичний лог «температура батареї ↔ ліміт струму заряду».
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS charge_temp_log (
+                ts TEXT PRIMARY KEY,
+                battery_temp REAL,
+                charge_limit REAL,
+                soc REAL,
+                battery_current REAL,
+                battery_power REAL,
+                charging INTEGER
+            )
+            """
+        )
         # Міграції: додаємо нові колонки до наявних таблиць, якщо їх ще немає.
         _ensure_column(conn, "daily_summary", "total_charger_kwh", "REAL")
         conn.commit()
@@ -252,6 +266,55 @@ def get_charger_monthly() -> List[dict]:
         prev = end_val
     out.reverse()                   # найновіші зверху
     return out
+
+
+def log_charge_temp(ts: str, battery_temp, charge_limit, soc,
+                    battery_current, battery_power) -> None:
+    """Записати точку «температура ↔ ліміт струму заряду» (діагностика)."""
+    charging = 1 if (battery_current is not None and battery_current < 0) else 0
+    with _lock, _connect() as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO charge_temp_log
+              (ts, battery_temp, charge_limit, soc, battery_current,
+               battery_power, charging)
+            VALUES (?,?,?,?,?,?,?)
+            """,
+            (ts, battery_temp, charge_limit, soc, battery_current,
+             battery_power, charging),
+        )
+        conn.commit()
+
+
+def get_charge_temp_curve() -> List[dict]:
+    """Крива: для кожного цілого °C — максимальний бачений ліміт заряду.
+
+    MAX за температурним кошиком автоматично відкидає заниження ліміту при
+    майже повному заряді (там струм ріжеться не через холод, а через SOC),
+    бо найбільший ліміт у кошику трапляється при низькому/середньому SOC.
+    """
+    with _lock, _connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT CAST(ROUND(battery_temp) AS INTEGER) AS temp_c,
+                   MAX(charge_limit) AS max_limit,
+                   COUNT(*) AS samples
+            FROM charge_temp_log
+            WHERE battery_temp IS NOT NULL AND charge_limit IS NOT NULL
+            GROUP BY temp_c
+            ORDER BY temp_c ASC
+            """
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_charge_temp_log(hours: int = 48) -> List[dict]:
+    since = (datetime.now().astimezone() - timedelta(hours=hours)).isoformat()
+    with _lock, _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM charge_temp_log WHERE ts >= ? ORDER BY ts ASC", (since,)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def get_daily_summary(days: Optional[int] = None) -> List[dict]:

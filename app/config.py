@@ -137,6 +137,12 @@ class Settings(BaseSettings):
     # підключили ще під час відключення (сесії тоді не було).
     charger_start_watch_seconds: int = 180
 
+    # --- Діагностичне логування «температура батареї ↔ ліміт струму заряду» ---
+    # Пише періодично (кожні N секунд) температуру, ліміт заряду, SOC тощо,
+    # щоб побудувати емпіричну криву дерейтингу по холоду для цієї батареї.
+    charge_temp_log_enabled: bool = True
+    charge_temp_log_interval_seconds: int = 180
+
     @property
     def battery_thresholds(self) -> List[int]:
         out: List[int] = []

@@ -44,6 +44,11 @@ class Poller:
         # Для добових підсумків: попередній знімок (час + чи була мережа).
         self._prev_ts: Optional[datetime] = None
         self._prev_grid: Optional[bool] = None
+        # Діагностичний лог «температура ↔ ліміт заряду» (тротлінг).
+        self._ct_log_enabled = bool(getattr(settings, "charge_temp_log_enabled", True))
+        self._ct_log_interval = max(
+            30, int(getattr(settings, "charge_temp_log_interval_seconds", 180) or 180))
+        self._last_ct_log: Optional[datetime] = None
 
     async def run_once(self) -> None:
         snap: Optional[InverterSnapshot] = None
@@ -58,6 +63,7 @@ class Poller:
                 log.exception("Помилка оновлення добових підсумків")
             self._prev_ts = snap.ts
             self._prev_grid = bool(snap.grid_present)
+            self._maybe_log_charge_temp(snap)
         except Exception as exc:  # noqa: BLE001
             self.latest_error = str(exc)
             log.warning("Помилка опитування джерела (%s): %s", self.source.name, exc)
@@ -104,6 +110,26 @@ class Poller:
             except Exception:  # noqa: BLE001
                 pass
             self._last_purge = today
+
+    def _maybe_log_charge_temp(self, snap: InverterSnapshot) -> None:
+        """Періодично писати точку «температура ↔ ліміт заряду». Будь-який
+        збій тут не повинен впливати на опитування."""
+        if not self._ct_log_enabled:
+            return
+        try:
+            now = snap.ts
+            if (self._last_ct_log is not None
+                    and (now - self._last_ct_log).total_seconds() < self._ct_log_interval):
+                return
+            if snap.battery_temp is None and snap.bms_charge_current_limit is None:
+                return
+            self._last_ct_log = now
+            db.log_charge_temp(
+                now.isoformat(timespec="seconds"),
+                snap.battery_temp, snap.bms_charge_current_limit,
+                snap.battery_soc, snap.battery_current, snap.battery_power)
+        except Exception:  # noqa: BLE001
+            log.exception("Помилка логування температури/ліміту заряду")
 
     async def _loop(self) -> None:
         while True:
