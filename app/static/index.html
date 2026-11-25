@@ -37,7 +37,7 @@
       </div>
     </section>
 
-    <div class="grid">
+    <div class="grid grid-top">
       <!-- Потоки енергії -->
       <section class="card flows">
         <h2>Енергія зараз</h2>
@@ -46,7 +46,6 @@
 
       <!-- Батарея -->
       <section class="card battery">
-        <h2>Батарея</h2>
         <div class="bat-ring-wrap">
           <svg id="bat-ring" viewBox="0 0 120 120" class="bat-ring" aria-hidden="true"></svg>
           <div class="bat-center">
@@ -61,7 +60,47 @@
           <div><span class="muted">Вистачить на</span><b id="bat-runtime">—</b></div>
         </div>
       </section>
+
+      <!-- Авто (компактна картка) -->
+      <section id="car-card" class="card car" hidden>
+        <div class="car-head">
+          <span class="muted small">Авто</span>
+          <span id="car-state" class="pill">—</span>
+        </div>
+        <div class="car-wrap">
+          <div class="car-ico-wrap">
+            <svg class="tesla-ico" viewBox="0 0 260 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tesla Model Y">
+              <ellipse cx="130" cy="106" rx="106" ry="6" fill="rgba(0,0,0,.4)"/>
+              <path d="M18 82 Q18 60 44 56 L74 40 Q88 31 112 31 L150 31 Q180 32 198 48 L222 58 Q244 63 244 82 L244 84 Q244 88 239 88 L23 88 Q18 88 18 84 Z"
+                    fill="#0e0f12" stroke="#4a5563" stroke-width="2"/>
+              <path d="M78 46 Q90 36 112 35 L140 35 L153 54 L66 54 Q66 51 78 46 Z" fill="#1f6feb" opacity=".55"/>
+              <path d="M145 35 L150 35 Q176 36 192 49 L198 54 L158 54 Z" fill="#1f6feb" opacity=".55"/>
+              <circle cx="78" cy="88" r="21" fill="#0a0b0d" stroke="#5a6675" stroke-width="2"/>
+              <circle cx="78" cy="88" r="8" fill="#2a313b"/>
+              <circle cx="192" cy="88" r="21" fill="#0a0b0d" stroke="#5a6675" stroke-width="2"/>
+              <circle cx="192" cy="88" r="8" fill="#2a313b"/>
+            </svg>
+          </div>
+          <div class="car-metrics">
+            <div class="cm"><span class="muted">Потужність</span><b id="car-power">—</b></div>
+            <div class="cm"><span class="muted">Струм</span><b id="car-current">—</b></div>
+            <div class="cm"><span class="muted">Напруга</span><b id="car-voltage">—</b></div>
+          </div>
+        </div>
+      </section>
     </div>
+
+    <!-- Графік відключень (на всю ширину) -->
+    <section class="card schedule">
+      <h2>Графік відключень <span id="queue-label" class="muted"></span></h2>
+      <div id="schedule-meta" class="muted small"></div>
+      <div id="schedule-days"></div>
+      <div class="legend">
+        <span><i class="sw on"></i>світло є</span>
+        <span><i class="sw off"></i>відключення</span>
+        <span><i class="sw maybe"></i>можливо</span>
+      </div>
+    </section>
 
     <!-- Стан системи -->
     <section class="card status">
@@ -84,36 +123,32 @@
       <div id="bms-tiles" class="status-tiles"></div>
     </section>
 
-    <div class="grid">
-      <!-- Графік відключень -->
-      <section class="card schedule">
-        <h2>Графік відключень <span id="queue-label" class="muted"></span></h2>
-        <div id="schedule-meta" class="muted small"></div>
-        <div id="schedule-days"></div>
-        <div class="legend">
-          <span><i class="sw on"></i>світло є</span>
-          <span><i class="sw off"></i>відключення</span>
-          <span><i class="sw maybe"></i>можливо</span>
-        </div>
-      </section>
+    <!-- Зарядка авто -->
+    <section id="charger-card" class="card charger" hidden>
+      <div class="status-head">
+        <h2>Зарядка авто</h2>
+        <span id="charger-state" class="pill">—</span>
+      </div>
+      <div id="charger-note" class="muted small"></div>
+      <div id="charger-tiles" class="status-tiles"></div>
+    </section>
 
-      <!-- Історія -->
-      <section class="card history">
-        <div class="hist-head">
-          <h2>Історія</h2>
-          <div class="seg" id="hist-seg">
-            <button data-h="24" class="active">Доба</button>
-            <button data-h="168">Тиждень</button>
-            <button data-h="720">Місяць</button>
-          </div>
+    <!-- Історія -->
+    <section class="card history">
+      <div class="hist-head">
+        <h2>Історія</h2>
+        <div class="seg" id="hist-seg">
+          <button data-h="24" class="active">Доба</button>
+          <button data-h="168">Тиждень</button>
+          <button data-h="720">Місяць</button>
         </div>
-        <canvas id="history-canvas" height="210"></canvas>
-        <div class="legend">
-          <span><i class="sw line-soc"></i>заряд, %</span>
-          <span><i class="sw off"></i>відключення</span>
-        </div>
-      </section>
-    </div>
+      </div>
+      <canvas id="history-canvas" height="210"></canvas>
+      <div class="legend">
+        <span><i class="sw line-soc"></i>заряд, %</span>
+        <span><i class="sw off"></i>відключення</span>
+      </div>
+    </section>
 
   </main>
 

@@ -108,8 +108,16 @@ async def lifespan(app: FastAPI):
         log.info("SCHEDULE2_ENABLED=true, але не задано токен/чат другого бота — "
                  "другий канал вимкнено.")
 
+    # Контролер зарядки EV: блокує зарядку, поки дім на акумуляторах.
+    charger = None
+    if settings.charger_control_enabled and settings.charger_host:
+        from .charger import ChargerController
+        charger = ChargerController(settings, telegram)
+        log.info("Керування зарядкою увімкнено: %s", settings.charger_host)
+
     poller = Poller(settings, source, schedule_provider, engine, telegram,
-                    schedule2_provider=schedule2_provider, reminder2=reminder2)
+                    schedule2_provider=schedule2_provider, reminder2=reminder2,
+                    charger=charger)
 
     # Команди бота використовують актуальні дані поллера.
     async def status_cb() -> str:
@@ -226,6 +234,39 @@ async def api_daily(days: int = 0):
     rows = db.get_daily_summary(days=None if days <= 0 else days)
     total_hours = round(sum(r.get("hours_on_battery") or 0 for r in rows), 1)
     return JSONResponse({"rows": rows, "total_hours_on_battery": total_hours})
+
+
+@app.get("/api/charger")
+async def api_charger():
+    """Стан зарядки EV (для картки на дашборді)."""
+    s = get_settings()
+    ctrl = getattr(state.poller, "charger", None) if state.poller else None
+    if not (s.charger_control_enabled and s.charger_host) or ctrl is None:
+        return JSONResponse({"enabled": False})
+    d = await ctrl.fetch_status()
+    if not d:
+        return JSONResponse({"enabled": True, "online": False,
+                             "locked_by_us": ctrl.locked_by_us})
+    loc = int(d.get("loc") or 0)
+    amp = round(float(d.get("amp1") or 0), 1)
+    volt = round(float(d.get("volt") or 0) / 10.0, 1)
+    power_kw = round(amp * volt / 1000.0, 2) if amp > 0 else 0.0
+    if loc == 1:
+        status = "locked"
+    elif amp > 0:
+        status = "charging"
+    else:
+        status = "idle"
+    return JSONResponse({
+        "enabled": True, "online": True,
+        "lock": loc, "locked_by_us": ctrl.locked_by_us, "status": status,
+        "current_a": amp, "voltage_v": volt, "power_kw": power_kw,
+        "total_kwh": round(float(d.get("wat") or 0) / 1000.0, 2),
+        "session_wh": int(d.get("wsec") or 0),
+        "elapsed_s": int(d.get("elapsed") or 0),
+        "temp_c": round(float(d.get("temp1") or 0) / 10.0, 1),
+        "host": s.charger_host,
+    })
 
 
 def _is_local(host: str) -> bool:

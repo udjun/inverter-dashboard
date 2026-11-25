@@ -119,6 +119,17 @@ class Settings(BaseSettings):
     # сповіщення наступне того ж типу шлемо не раніше ніж через стільки хв.
     grid_voltage_alert_cooldown_minutes: int = 30
 
+    # --- Керування зарядкою EV (OnCharger по локальній мережі) ---
+    # Коли міська мережа зникає (дім на акумуляторах) — блокуємо зарядку
+    # авто, щоб вона не розряджала батареї; коли світло повертається —
+    # розблоковуємо. Логіка «за станом»: якщо авто підключили вже під час
+    # відключення, зарядка все одно заблокується.
+    charger_control_enabled: bool = False
+    charger_host: str = ""                      # IP зарядки OnCharger у LAN (напр. 192.168.1.5)
+    charger_confirm_polls: int = 2              # підтверджень відсутності мережі перед блокуванням
+    charger_resume_delay_seconds: int = 45      # затримка перед розблокуванням після повернення світла
+    charger_timeout_seconds: float = 5.0
+
     @property
     def battery_thresholds(self) -> List[int]:
         out: List[int] = []

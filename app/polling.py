@@ -24,7 +24,7 @@ class Poller:
                  schedule_provider: ScheduleProvider, engine: NotifyEngine,
                  telegram: Optional[TelegramBot] = None,
                  schedule2_provider: Optional[ScheduleProvider] = None,
-                 reminder2=None):
+                 reminder2=None, charger=None):
         self.s = settings
         self.source = source
         self.schedule_provider = schedule_provider
@@ -33,6 +33,8 @@ class Poller:
         # Другий, незалежний графік + нагадування в окремий канал.
         self.schedule2_provider = schedule2_provider
         self.reminder2 = reminder2
+        # Контролер зарядки EV (блокує зарядку на час відключення).
+        self.charger = charger
         self.latest: Optional[InverterSnapshot] = None
         self.latest_error: Optional[str] = None
         self.latest_schedule: Optional[ScheduleResult] = None
@@ -69,6 +71,13 @@ class Poller:
             self.engine.process(snap, self.latest_schedule)
         except Exception as exc:  # noqa: BLE001
             log.exception("Помилка рушія сповіщень: %s", exc)
+
+        # Керування зарядкою EV (ізольовано: збій не ламає опитування).
+        if self.charger is not None:
+            try:
+                await self.charger.process(snap)
+            except Exception:  # noqa: BLE001
+                log.exception("Помилка контролера зарядки")
 
         # Другий графік + нагадування в окремий канал (повністю ізольовано:
         # будь-який збій тут не впливає на основне опитування й сповіщення).

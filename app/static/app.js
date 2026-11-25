@@ -45,12 +45,12 @@ function renderLight(d) {
 
 /* ---------------- energy flow (animated) ---------------- */
 function node(x, y, icon, label, valText, valColor, active) {
-  const w = 120, h = 82, cx = x + w / 2;
+  const w = 146, h = 100, cx = x + w / 2;
   return `
-    <rect class="fl-node-box ${active ? "active" : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>
-    <text class="fl-ic" x="${cx}" y="${y + 26}" text-anchor="middle">${icon}</text>
-    <text class="fl-label" x="${cx}" y="${y + 48}" text-anchor="middle">${label}</text>
-    <text class="fl-val" x="${cx}" y="${y + 71}" text-anchor="middle" fill="${valColor || "var(--text)"}">${valText}</text>`;
+    <rect class="fl-node-box ${active ? "active" : ""}" x="${x}" y="${y}" width="${w}" height="${h}" rx="16"/>
+    <text class="fl-ic" x="${cx}" y="${y + 34}" text-anchor="middle">${icon}</text>
+    <text class="fl-label" x="${cx}" y="${y + 62}" text-anchor="middle">${label}</text>
+    <text class="fl-val" x="${cx}" y="${y + 88}" text-anchor="middle" fill="${valColor || "var(--text)"}">${valText}</text>`;
 }
 
 function renderFlow(d) {
@@ -63,11 +63,11 @@ function renderFlow(d) {
   // Шляхи намальовано від вузла до інвертора; rev=true -> рух у зворотному
   // напрямку (інвертор -> вузол). Анімація — CSS (stroke-dashoffset), без SMIL.
   const legs = [
-    { d: "M80,110 V200 H250",  active: pv > 20,                      color: "var(--yellow)", rev: false },
-    { d: "M600,110 V200 H430", active: present && Math.abs(gp) > 10, color: "var(--accent)", rev: gp < 0 },
+    { d: "M80,128 V200 H250",  active: pv > 20,                      color: "var(--yellow)", rev: false },
+    { d: "M600,128 V200 H430", active: present && Math.abs(gp) > 10, color: "var(--accent)", rev: gp < 0 },
     { d: "M80,334 V240 H250",  active: Math.abs(bp) > 5,             color: bp > 0 ? "var(--orange)" : "var(--green)", rev: bp < 0 },
     { d: "M600,334 V240 H430", active: load > 10,                    color: "var(--teal)", rev: true },
-    { d: "M340,110 V168",      active: gen > 10,                     color: "var(--purple)", rev: false },
+    { d: "M340,128 V168",      active: gen > 10,                     color: "var(--purple)", rev: false },
   ];
   const lines = legs.map((l) => `<path class="fl-line ${l.active ? "active" : ""}" d="${l.d}"/>`).join("");
   const flows = legs.filter((l) => l.active)
@@ -81,16 +81,16 @@ function renderFlow(d) {
   <svg viewBox="0 0 680 440" role="img">
     ${lines}
     ${flows}
-    ${node(20, 28, "☀️", "Сонце", W(pv), "var(--yellow)", legs[0].active)}
-    ${node(540, 28, "🏭", "Мережа", gridVal, present ? "var(--accent)" : "var(--muted)", legs[1].active)}
-    ${node(20, 334, "🔋", "Батарея", battVal, bp > 0 ? "var(--orange)" : "var(--green)", legs[2].active)}
-    ${node(540, 334, "🏠", "Будинок", W(load), "var(--teal)", legs[3].active)}
-    ${node(280, 28, "⛽", "Генератор", genVal, "var(--purple)", legs[4].active)}
+    ${node(7, 28, "☀️", "Сонце", W(pv), "var(--yellow)", legs[0].active)}
+    ${node(527, 28, "🏭", "Мережа", gridVal, present ? "var(--accent)" : "var(--muted)", legs[1].active)}
+    ${node(7, 334, "🔋", "Батарея", battVal, bp > 0 ? "var(--orange)" : "var(--green)", legs[2].active)}
+    ${node(527, 334, "🏠", "Будинок", W(load), "var(--teal)", legs[3].active)}
+    ${node(267, 28, "⛽", "Генератор", genVal, "var(--purple)", legs[4].active)}
 
     <rect class="fl-inv-box" x="250" y="166" width="180" height="108" rx="16"/>
-    <text x="340" y="200" text-anchor="middle" fill="var(--accent)" font-size="32">⚡</text>
-    <text x="340" y="230" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700">ІНВЕРТОР</text>
-    <text x="340" y="256" text-anchor="middle" fill="var(--muted)" font-size="16">${Math.round(s.battery_soc)}% батарея</text>
+    <text x="340" y="205" text-anchor="middle" fill="var(--accent)" font-size="40">⚡</text>
+    <text x="340" y="233" text-anchor="middle" fill="var(--text)" font-size="20" font-weight="700">ІНВЕРТОР</text>
+    <text x="340" y="257" text-anchor="middle" fill="var(--muted)" font-size="18">${Math.round(s.battery_soc)}% батарея</text>
   </svg>`;
 }
 
@@ -216,6 +216,64 @@ function renderBms(d) {
   ].join("");
 }
 
+/* ---------------- charger (EV) ---------------- */
+function fmtDur(sec) {
+  sec = Math.max(0, sec | 0);
+  const h = (sec / 3600) | 0, m = ((sec % 3600) / 60) | 0;
+  return h ? `${h} год ${m} хв` : `${m} хв`;
+}
+function renderCharger(d) {
+  // --- верхня компактна картка авто (біля батареї) ---
+  const carCard = $("car-card");
+  if (carCard) {
+    if (!d || !d.enabled) {
+      carCard.hidden = true;
+    } else {
+      carCard.hidden = false;
+      const cs = $("car-state");
+      const setM = (id, v) => { const e = $(id); if (e) e.innerHTML = v; };
+      if (d.online === false) {
+        cs.className = "pill"; cs.textContent = "⚠ Недоступна";
+        setM("car-power", "—"); setM("car-current", "—"); setM("car-voltage", "—");
+      } else {
+        if (d.status === "charging") { cs.className = "pill ok"; cs.textContent = "🟢🚗 Заряджається"; }
+        else if (d.status === "locked") { cs.className = "pill bad"; cs.textContent = "⛔ Заблоковано"; }
+        else { cs.className = "pill"; cs.textContent = "Вільно"; }
+        setM("car-power", `${d.power_kw}<span class="u">кВт</span>`);
+        setM("car-current", `${d.current_a}<span class="u">A</span>`);
+        setM("car-voltage", `${d.voltage_v}<span class="u">В</span>`);
+      }
+    }
+  }
+  // --- нижня детальна картка ---
+  const card = $("charger-card");
+  if (!d || !d.enabled) { card.hidden = true; return; }
+  card.hidden = false;
+  const pill = $("charger-state"), note = $("charger-note"), el = $("charger-tiles");
+  if (d.online === false) {
+    pill.className = "pill"; pill.textContent = "⚠ Недоступна";
+    note.textContent = d.locked_by_us
+      ? "⛔ Остання дія: заблоковано (дім на акумуляторах)."
+      : "Немає зв'язку зі станцією.";
+    el.innerHTML = '<p class="muted">—</p>'; return;
+  }
+  if (d.status === "charging") { pill.className = "pill ok"; pill.textContent = "🟢🚗 Заряджається"; }
+  else if (d.status === "locked") { pill.className = "pill bad"; pill.textContent = "⛔ Заблоковано"; }
+  else { pill.className = "pill"; pill.textContent = "Вільно"; }
+  note.textContent = d.locked_by_us
+    ? "⛔ Заблоковано автоматикою: дім на акумуляторах."
+    : (d.status === "locked" ? "Заблоковано вручну на станції." : "");
+  const lvl = d.status === "charging" ? "ok" : (d.status === "locked" ? "warn" : "off");
+  el.innerHTML = [
+    tile("Струм", `${d.current_a}<span class="u">A</span>`, "", lvl),
+    tile("Потужність", `${d.power_kw}<span class="u">кВт</span>`, "", lvl),
+    tile("Напруга", `${d.voltage_v}<span class="u">В</span>`, "", "ok"),
+    tile("Температура", `${d.temp_c}<span class="u">°C</span>`, "", "ok"),
+    tile("Передано всього", `${d.total_kwh}<span class="u">кВт·г</span>`,
+      d.elapsed_s > 0 ? ("сесія: " + fmtDur(d.elapsed_s)) : "", "ok"),
+  ].join("");
+}
+
 /* ---------------- schedule ---------------- */
 function slotClass(st) {
   if (st === "yes") return "on"; if (st === "no") return "off";
@@ -238,7 +296,7 @@ function renderSchedule(d) {
   (d.days || []).slice(0, 1).forEach((day) => {
     const bar = day.slots.map((x) =>
       `<div class="slot ${slotClass(x.status)}" title="${x.start}–${x.end}: ${statusText(x.status)}"></div>`).join("");
-    const hours = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24].map((h) => `<span>${String(h).padStart(2, "0")}</span>`).join("");
+    const hours = Array.from({ length: 25 }, (_, h) => `<span>${String(h).padStart(2, "0")}</span>`).join("");
     const div = document.createElement("div"); div.className = "sched-day";
     div.innerHTML = `<div class="day-title">${day.label} <span class="muted small">(${day.date})</span></div>
       <div class="sched-bar">${bar}</div><div class="sched-hours">${hours}</div>`;
@@ -295,6 +353,7 @@ async function refresh() {
     ok = true;
   } catch (e) { console.warn(e); }
   try { renderSchedule(await getJSON("/api/schedule")); } catch (e) { console.warn(e); }
+  try { renderCharger(await getJSON("/api/charger")); } catch (e) { console.warn(e); }
   loadHistory();
   return ok;
 }

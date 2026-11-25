@@ -77,11 +77,11 @@ body {
 .fl-node-box { fill: var(--panel-2); stroke: var(--border); stroke-width: 1.5; }
 .fl-node-box.active { stroke: var(--accent); }
 .fl-inv-box { fill: #11202b; stroke: var(--accent); stroke-width: 2; }
-.fl-label { fill: var(--muted); font-size: 16px; }
-.fl-val { fill: var(--text); font-size: 22px; font-weight: 700; }
+.fl-label { fill: var(--muted); font-size: 19px; }
+.fl-val { fill: var(--text); font-size: 27px; font-weight: 700; }
 .fl-line { fill: none; stroke: #2b3644; stroke-width: 6; }
 .fl-line.active { stroke-width: 6; }
-.fl-ic { font-size: 28px; }
+.fl-ic { font-size: 40px; }
 /* Анімований потік — великі світні «згустки», що рухаються лінією (CSS). */
 .flow-dash { fill: none; stroke: currentColor; stroke-width: 11; stroke-dasharray: 16 26;
   stroke-linecap: round; filter: drop-shadow(0 0 6px); opacity: .95;
@@ -147,10 +147,30 @@ body {
 
 footer { padding: 16px 20px; border-top: 1px solid var(--border); text-align: center; }
 
+/* ---- Верхня сітка: Енергія / Батарея / Авто ---- */
+.grid-top { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+.car-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.car-wrap { display: flex; align-items: center; gap: 16px; }
+.car-ico-wrap { flex: 0 0 44%; max-width: 160px; }
+.tesla-ico { width: 100%; height: auto; display: block; }
+.car-metrics { display: flex; flex-direction: column; gap: 9px; flex: 1 1 auto; }
+.cm { display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.cm:last-child { border-bottom: none; padding-bottom: 0; }
+.cm .muted { font-size: 14px; }
+.cm b { font-size: 22px; font-weight: 800; }
+.cm b .u { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+/* Батарея без заголовка — трохи компактніша (кільце не змінюємо) */
+.card.battery .bat-ring-wrap { margin-top: 2px; }
+
 /* ---- Responsive ---- */
 @media (max-width: 820px) {
   .grid { grid-template-columns: 1fr; }
   .lb-right { gap: 20px; }
+}
+/* Щогодинна шкала графіка: на вузькому екрані показуємо підписи через один. */
+@media (max-width: 680px) {
+  .sched-hours span:nth-child(even) { display: none; }
 }
 @media (max-width: 520px) {
   .topbar { padding: 12px 14px; }
