@@ -150,9 +150,10 @@ footer { padding: 16px 20px; border-top: 1px solid var(--border); text-align: ce
 /* ---- Верхня сітка: Енергія / Батарея / Авто ---- */
 .grid-top { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
 .car-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.car-head h2 { margin: 0; }
 .car-wrap { display: flex; align-items: center; gap: 16px; }
 .car-ico-wrap { flex: 0 0 44%; max-width: 160px; }
-.tesla-ico { width: 100%; height: auto; display: block; }
+.tesla-ico { width: 100%; height: auto; display: block; border-radius: 10px; }
 .car-metrics { display: flex; flex-direction: column; gap: 9px; flex: 1 1 auto; }
 .cm { display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
   border-bottom: 1px solid var(--border); padding-bottom: 8px; }
