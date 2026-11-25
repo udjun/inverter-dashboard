@@ -269,6 +269,15 @@ async def api_charger():
     })
 
 
+@app.get("/api/charger-monthly")
+async def api_charger_monthly():
+    """Місячне споживання авто (кВт·г) з накопичувального лічильника зарядки."""
+    s = get_settings()
+    if not (s.charger_control_enabled and s.charger_host):
+        return JSONResponse({"enabled": False, "months": []})
+    return JSONResponse({"enabled": True, "months": db.get_charger_monthly()})
+
+
 def _is_local(host: str) -> bool:
     if host in ("localhost", ""):
         return host == "localhost"

@@ -78,6 +78,10 @@ class Poller:
                 await self.charger.process(snap)
             except Exception:  # noqa: BLE001
                 log.exception("Помилка контролера зарядки")
+            try:
+                await self.charger.record_total_if_due()
+            except Exception:  # noqa: BLE001
+                log.exception("Помилка запису лічильника зарядки")
 
         # Другий графік + нагадування в окремий канал (повністю ізольовано:
         # будь-який збій тут не впливає на основне опитування й сповіщення).

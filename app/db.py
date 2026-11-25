@@ -70,7 +70,17 @@ def init_db() -> None:
             )
             """
         )
+        # Міграції: додаємо нові колонки до наявних таблиць, якщо їх ще немає.
+        _ensure_column(conn, "daily_summary", "total_charger_kwh", "REAL")
         conn.commit()
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str,
+                   decl: str) -> None:
+    """Додати колонку, якщо її ще немає (проста міграція схеми)."""
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
 
 # ----- key/value (стан сповіщень) -----
@@ -188,6 +198,60 @@ def roll_daily(snap: InverterSnapshot,
             ),
         )
         conn.commit()
+
+
+def roll_charger_total(day: str, total_kwh: float) -> None:
+    """Зафіксувати лічильник зарядки «передано всього» (кВт·г) за добу.
+
+    Лічильник монотонно зростає, тож беремо MAX за добу = значення на кінець
+    доби. Місячне споживання авто рахуємо як різницю між кінцем сусідніх
+    місяців (див. get_charger_monthly).
+    """
+    with _lock, _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO daily_summary (date, total_charger_kwh, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+              total_charger_kwh = MAX(
+                  COALESCE(total_charger_kwh, 0), excluded.total_charger_kwh),
+              updated_at = excluded.updated_at
+            """,
+            (day, float(total_kwh), datetime.now().astimezone().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+
+
+def get_charger_monthly() -> List[dict]:
+    """Місячне споживання авто (кВт·г) з накопичувального лічильника.
+
+    Повертає найновіші місяці зверху. Споживання за місяць = значення
+    лічильника на кінець місяця мінус на кінець попереднього. Для першого
+    місяця з даними відлік іде від найранішого запису (частковий місяць).
+    """
+    with _lock, _connect() as conn:
+        rows = conn.execute(
+            "SELECT date, total_charger_kwh FROM daily_summary "
+            "WHERE total_charger_kwh IS NOT NULL ORDER BY date ASC"
+        ).fetchall()
+    if not rows:
+        return []
+    month_end: dict = {}            # 'YYYY-MM' -> останнє значення за місяць
+    for r in rows:
+        month_end[r["date"][:7]] = float(r["total_charger_kwh"])
+    baseline = float(rows[0]["total_charger_kwh"])
+    out: List[dict] = []
+    prev = baseline
+    for ym in sorted(month_end.keys()):
+        end_val = month_end[ym]
+        out.append({
+            "month": ym,
+            "kwh": round(max(0.0, end_val - prev), 2),
+            "total_end": round(end_val, 2),
+        })
+        prev = end_val
+    out.reverse()                   # найновіші зверху
+    return out
 
 
 def get_daily_summary(days: Optional[int] = None) -> List[dict]:

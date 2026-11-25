@@ -129,6 +129,9 @@ class Settings(BaseSettings):
     charger_confirm_polls: int = 2              # підтверджень відсутності мережі перед блокуванням
     charger_resume_delay_seconds: int = 45      # затримка перед розблокуванням після повернення світла
     charger_timeout_seconds: float = 5.0
+    # Як часто фіксувати лічильник «передано всього» у добовий підсумок (с).
+    # Для місячної статистики досить рідкого запису; беремо MAX за добу.
+    charger_record_interval_seconds: int = 300
 
     @property
     def battery_thresholds(self) -> List[int]:

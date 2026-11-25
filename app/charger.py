@@ -53,11 +53,14 @@ class ChargerController:
         self.confirm = max(1, int(settings.charger_confirm_polls or 2))
         self.resume_delay = timedelta(
             seconds=max(0, int(settings.charger_resume_delay_seconds or 0)))
+        self.record_interval = max(60, int(
+            getattr(settings, "charger_record_interval_seconds", 300) or 300))
         self._client: Optional[httpx.AsyncClient] = None
         # Чи саме ми заблокували зарядку через відключення (persist у kv).
         self._locked_by_us = self._load_locked_flag()
         self._absent_count = 0                       # підтвердження відсутності мережі
         self._grid_back_ts: Optional[datetime] = None  # коли мережа повернулась
+        self._last_record_ts: Optional[datetime] = None  # коли востаннє писали лічильник
 
     # ---- службове ----
     def _now(self) -> datetime:
@@ -130,6 +133,32 @@ class ChargerController:
         except Exception as exc:  # noqa: BLE001
             log.warning("Зарядка: не вдалося надіслати lock=%s: %s", value, exc)
             return False
+
+    async def record_total_if_due(self) -> None:
+        """Раз на record_interval фіксувати лічильник «передано всього» у БД
+        (для місячної статистики споживання авто). Збої лише логуються."""
+        if not self.enabled:
+            return
+        now = self._now()
+        if (self._last_record_ts is not None
+                and (now - self._last_record_ts).total_seconds() < self.record_interval):
+            return
+        d = await self.fetch_status()
+        if not d:
+            return
+        wat = d.get("wat")
+        if wat is None:
+            return
+        try:
+            total_kwh = round(float(wat) / 1000.0, 3)
+        except (TypeError, ValueError):
+            return
+        self._last_record_ts = now
+        try:
+            from . import db
+            db.roll_charger_total(now.date().isoformat(), total_kwh)
+        except Exception:  # noqa: BLE001
+            log.exception("Зарядка: не вдалося зберегти лічильник")
 
     def _notify(self, text: str) -> None:
         if self.notifier is None:

@@ -274,6 +274,29 @@ function renderCharger(d) {
   ].join("");
 }
 
+function monthLabel(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  const s = new Date(y, m - 1, 1).toLocaleDateString("uk-UA", { month: "long", year: "numeric" });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function renderCarMonthly(d) {
+  const card = $("car-monthly-card");
+  if (!card) return;
+  if (!d || !d.enabled || !(d.months || []).length) { card.hidden = true; return; }
+  card.hidden = false;
+  const months = d.months;                 // найновіші зверху
+  const el = $("car-monthly-tiles");
+  el.innerHTML = months.map((m, i) => {
+    const note = i === 0 ? "поточний місяць (триває)"
+      : (i === months.length - 1 ? "з початку обліку" : "");
+    const val = m.kwh.toFixed(1).replace(".", ",");
+    return tile(monthLabel(m.month), `${val}<span class="u">кВт·г</span>`, note, "ok");
+  }).join("");
+  $("car-monthly-note").textContent =
+    "Рахується з моменту ввімкнення обліку; поточний місяць ще не завершено.";
+}
+
 /* ---------------- schedule ---------------- */
 function slotClass(st) {
   if (st === "yes") return "on"; if (st === "no") return "off";
@@ -354,6 +377,7 @@ async function refresh() {
   } catch (e) { console.warn(e); }
   try { renderSchedule(await getJSON("/api/schedule")); } catch (e) { console.warn(e); }
   try { renderCharger(await getJSON("/api/charger")); } catch (e) { console.warn(e); }
+  try { renderCarMonthly(await getJSON("/api/charger-monthly")); } catch (e) { console.warn(e); }
   loadHistory();
   return ok;
 }
