@@ -129,6 +129,7 @@ class NotifyEngine:
         self._handle_connection(True, now, sent, muted)
         self._handle_light(snap, now, sent, muted)
         self._handle_battery(snap, sent, muted)
+        self._handle_battery_capability(snap, now, sent, muted)
         self._handle_system(snap, sent, muted, now)
         if schedule is not None:
             self._handle_reminder(schedule, now, sent, muted)
@@ -237,6 +238,64 @@ class NotifyEngine:
             changed = True
         if changed:
             self.store.set("battery_fired", sorted(fired, reverse=True))
+
+    # ---- просідання спроможності батареї (відпадання модуля) ----
+    def _handle_battery_capability(self, snap: InverterSnapshot, now: datetime,
+                                   sent: List[str], muted: bool) -> None:
+        """Раннє виявлення СПРАВЖНЬОГО відпадання модуля батареї (не плутати з
+        «offline» у Solarman, що лише про зв'язок із хмарою). Дві незалежні
+        від навантаження ознаки: різкий обвал SOC за один крок і падіння
+        дозволеного BMS струму розряду нижче частки від базового."""
+        if not getattr(self.s, "battery_capability_alert_enabled", True):
+            return
+        soc = snap.battery_soc
+
+        # 1) Різкий обвал SOC за одне (суміжне, свіже) опитування.
+        if soc is not None:
+            prev = self.store.get("batt_prev_soc")
+            prev_ts_s = self.store.get("batt_prev_soc_ts")
+            recent = False
+            if prev_ts_s:
+                try:
+                    gap = (now - datetime.fromisoformat(prev_ts_s)).total_seconds()
+                    recent = 0 < gap <= 120   # лише між свіжими сусідніми знімками
+                except ValueError:
+                    pass
+            if prev is not None and recent:
+                drop = float(prev) - float(soc)
+                if drop >= self.s.battery_soc_jump_drop_pts:
+                    self._emit(sent, (
+                        "⚠️ <b>Різкий обвал заряду батареї</b>\n"
+                        f"SOC стрибнув {float(prev):.0f}% → {float(soc):.0f}% за один крок — "
+                        "це не від навантаження. Імовірне відпадання модуля батареї "
+                        "або збій BMS. Перевірте модулі (живлення/автомати/шлейф зв'язку)."),
+                        muted)
+            self.store.set("batt_prev_soc", float(soc))
+            self.store.set("batt_prev_soc_ts", now.isoformat())
+
+        # 2) Падіння дозволеного струму розряду відносно базового (максимуму).
+        lim = snap.bms_discharge_current_limit
+        if lim is not None and lim > 0:
+            base = float(self.store.get("batt_dischg_limit_baseline", 0) or 0)
+            if lim > base:
+                base = float(lim)
+                self.store.set("batt_dischg_limit_baseline", base)
+            fired = bool(self.store.get("batt_dischg_low_fired", False))
+            ratio = self.s.battery_dischg_limit_drop_ratio
+            # Оцінюємо лише коли базовий ліміт значущий і SOC не біля нуля
+            # (там BMS ріже струм штатно, не через відпадання модуля).
+            evaluable = (base >= self.s.battery_dischg_limit_min_baseline
+                         and (soc is None or soc >= self.s.battery_dischg_limit_min_soc))
+            if evaluable and not fired and lim <= base * ratio:
+                self.store.set("batt_dischg_low_fired", True)
+                self._emit(sent, (
+                    "⚠️ <b>Батарея втратила потужність розряду</b>\n"
+                    f"Дозволений струм розряду впав до {float(lim):.0f} А "
+                    f"(було до {base:.0f} А). Імовірне відпадання модуля батареї — "
+                    "перевірте модулі (живлення/автомати/шлейф зв'язку BMS)."), muted)
+            elif fired and lim >= base * (ratio + 0.2):
+                # відновилось із гістерезисом — скидаємо прапорець
+                self.store.set("batt_dischg_low_fired", False)
 
     # ---- перегрів / напруга мережі (латч із гістерезисом) ----
     def _latch(self, key: str, fire: bool, clear: bool, make_msg, sent, muted,
