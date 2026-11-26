@@ -143,6 +143,16 @@ class Settings(BaseSettings):
     charge_temp_log_enabled: bool = True
     charge_temp_log_interval_seconds: int = 180
 
+    # --- Вартовий джерела (авто-перезапуск при завислому сокеті) ---
+    # Будь-який блимок мережі (зміна IP, Apply у роутері, Wi-Fi) може лишити
+    # Modbus-сокет до логера «завислим»: читання таймаутяться, хоча логер
+    # доступний. Вартовий перезапускає процес (run.ps1 підніме чистий), якщо
+    # джерело offline довше N секунд І при цьому логер відповідає по TCP
+    # (тобто мережа є, винен саме сокет). Якщо логер недоступний (вимкнули) —
+    # перезапуску НЕ буде, лише звичайні спроби. Працює тільки для deye_local.
+    source_watchdog_enabled: bool = True
+    source_watchdog_after_seconds: int = 120
+
     @property
     def battery_thresholds(self) -> List[int]:
         out: List[int] = []

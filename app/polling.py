@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import socket
+import time
 from datetime import datetime, date
 from typing import Optional
 
@@ -49,6 +52,18 @@ class Poller:
         self._ct_log_interval = max(
             30, int(getattr(settings, "charge_temp_log_interval_seconds", 180) or 180))
         self._last_ct_log: Optional[datetime] = None
+        # Вартовий джерела: перезапуск процесу при завислому сокеті (лише deye_local).
+        self._wd_enabled = (bool(getattr(settings, "source_watchdog_enabled", True))
+                            and settings.data_source == "deye_local")
+        self._wd_after = max(
+            60, int(getattr(settings, "source_watchdog_after_seconds", 120) or 120))
+        self._wd_host = getattr(settings, "deye_local_host", "") or ""
+        self._wd_port = int(getattr(settings, "deye_local_port", 8899) or 8899)
+        # Монотонний час початку поточної серії збоїв джерела; скидається при успіху.
+        self._fail_since: Optional[float] = None
+        # Чи було джерело хоч раз online у ЦЬОМУ процесі (щоб не крутити
+        # перезапуск на старті, коли логер ще не піднявся / неправильний конфіг).
+        self._ever_online = False
 
     async def run_once(self) -> None:
         snap: Optional[InverterSnapshot] = None
@@ -56,6 +71,8 @@ class Poller:
             snap = await self.source.fetch()
             self.latest = snap
             self.latest_error = None
+            self._fail_since = None          # джерело відповіло — скидаємо вартового
+            self._ever_online = True
             db.add_history(snap)
             try:
                 db.roll_daily(snap, self._prev_ts, self._prev_grid)
@@ -66,7 +83,12 @@ class Poller:
             self._maybe_log_charge_temp(snap)
         except Exception as exc:  # noqa: BLE001
             self.latest_error = str(exc)
+            if self._fail_since is None:
+                self._fail_since = time.monotonic()
             log.warning("Помилка опитування джерела (%s): %s", self.source.name, exc)
+
+        # Вартовий: при тривалому «завислому» сокеті перезапустити процес.
+        await self._maybe_watchdog_restart()
 
         try:
             self.latest_schedule = await self.schedule_provider.fetch()
@@ -130,6 +152,39 @@ class Poller:
                 snap.battery_soc, snap.battery_current, snap.battery_power)
         except Exception:  # noqa: BLE001
             log.exception("Помилка логування температури/ліміту заряду")
+
+    def _logger_reachable(self) -> bool:
+        """Швидка TCP-перевірка, чи логер взагалі відповідає (блокуюча, у потоці).
+        True — мережа/логер є (отже винен завислий сокет); False — логер недоступний."""
+        if not self._wd_host:
+            return False
+        try:
+            with socket.create_connection((self._wd_host, self._wd_port), timeout=2.0):
+                return True
+        except OSError:
+            return False
+
+    async def _maybe_watchdog_restart(self) -> None:
+        """Якщо джерело offline довше порога, А ЛОГЕР ПРИ ЦЬОМУ ДОСТУПНИЙ по TCP
+        (класичний завислий Modbus-сокет після блимка мережі) — коректно
+        завершити процес, щоб run.ps1 підняв чистий. Якщо логер недоступний
+        (вимкнули живлення) — НЕ перезапускаємо, лише чекаємо відновлення."""
+        if not self._wd_enabled or not self._ever_online or self._fail_since is None:
+            return
+        offline_for = time.monotonic() - self._fail_since
+        if offline_for < self._wd_after:
+            return
+        try:
+            reachable = await asyncio.to_thread(self._logger_reachable)
+        except Exception:  # noqa: BLE001
+            reachable = False
+        if not reachable:
+            return  # логер реально недоступний — не крутимо перезапуск даремно
+        log.error("Вартовий: джерело offline %.0f с, але логер %s:%s доступний — "
+                  "перезапуск процесу для скидання завислого сокета.",
+                  offline_for, self._wd_host, self._wd_port)
+        logging.shutdown()        # злити логи перед виходом
+        os._exit(1)               # run.ps1 підніме новий процес за ~5 с
 
     async def _loop(self) -> None:
         while True:
