@@ -27,9 +27,13 @@ body {
 
 /* ---- Topbar ---- */
 .topbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--border);
+  padding: 14px 0; border-bottom: 1px solid var(--border);
   background: var(--panel); position: sticky; top: 0; z-index: 10;
+}
+/* Вміст шапки обмежений тією ж шириною, що й контент нижче (.wrap). */
+.topbar-inner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-wrap: wrap; max-width: 1180px; margin: 0 auto; padding: 0 20px;
 }
 .brand { display: flex; align-items: center; gap: 12px; }
 .logo { font-size: 24px; background: var(--panel-2); border: 1px solid var(--border);
@@ -176,7 +180,8 @@ footer { padding: 16px 20px; border-top: 1px solid var(--border); text-align: ce
   .sched-hours span:nth-child(even) { display: none; }
 }
 @media (max-width: 520px) {
-  .topbar { padding: 12px 14px; }
+  .topbar { padding: 12px 0; }
+  .topbar-inner { padding: 0 14px; }
   .topbar h1 { font-size: 16px; }
   .wrap { padding: 14px 14px 24px; }
   .card { padding: 14px; }
