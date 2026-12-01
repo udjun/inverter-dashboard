@@ -68,6 +68,61 @@ def _fmt_duration(td: timedelta) -> str:
     return f"{m} хв"
 
 
+def _off_intervals(schedule, tz) -> list:
+    """Повертає відсортований список злитих інтервалів відключення
+    [(start_dt, end_dt), ...] з графіка, з точністю до півгодини.
+
+    Статуси: ``no`` — немає світла всю годину [HH:00, HH+1:00];
+    ``first`` — перші 30 хв [HH:00, HH:30]; ``second`` — другі 30 хв
+    [HH:30, HH+1:00]. Суміжні/перехідні через добу блоки зливаються.
+    """
+    intervals = []
+    for day in getattr(schedule, "days", None) or []:
+        try:
+            d = datetime.fromisoformat(day.date).date()
+        except ValueError:
+            continue
+        base = datetime.combine(d, datetime.min.time(), tzinfo=tz)
+        for slot in day.slots:
+            if not slot.is_off:
+                continue
+            if slot.status == "first":
+                s = base.replace(hour=slot.hour, minute=0)
+                e = base.replace(hour=slot.hour, minute=30)
+            elif slot.status == "second":
+                s = base.replace(hour=slot.hour, minute=30)
+                e = base.replace(hour=slot.hour, minute=0) + timedelta(hours=1)
+            else:  # "no" — ціла година
+                s = base.replace(hour=slot.hour, minute=0)
+                e = s + timedelta(hours=1)
+            intervals.append((s, e))
+    intervals.sort()
+    merged: list = []
+    for s, e in intervals:
+        if merged and s <= merged[-1][1]:
+            if e > merged[-1][1]:
+                merged[-1] = (merged[-1][0], e)
+        else:
+            merged.append((s, e))
+    return merged
+
+
+def _restore_time(schedule, now: datetime, tolerance_min: int = 20):
+    """Час кінця планового блоку відключення, що охоплює ``now`` (момент
+    зникнення світла). Невеликий допуск спереду — бо ДТЕК інколи вимикає
+    за кілька хвилин до початку години. Якщо ``now`` не потрапляє у жодне
+    планове відключення (позаплановий блекаут) — ``None``."""
+    try:
+        merged = _off_intervals(schedule, now.tzinfo)
+    except Exception:  # графік у несподіваному форматі — просто без рядка
+        return None
+    tol = timedelta(minutes=tolerance_min)
+    for s, e in merged:
+        if (s - tol) <= now < e:
+            return e
+    return None
+
+
 def _block_start_hm(slot) -> tuple:
     """Фактичний час початку відключення (година, хвилина) для слота, що
     відкриває блок.
@@ -127,7 +182,7 @@ class NotifyEngine:
             return sent
 
         self._handle_connection(True, now, sent, muted)
-        self._handle_light(snap, now, sent, muted)
+        self._handle_light(snap, now, sent, muted, schedule)
         self._handle_battery(snap, sent, muted)
         self._handle_battery_capability(snap, now, sent, muted)
         self._handle_system(snap, sent, muted, now)
@@ -161,7 +216,8 @@ class NotifyEngine:
 
     # ---- стан світла (з підтвердженням) ----
     def _handle_light(self, snap: InverterSnapshot, now: datetime,
-                      sent: List[str], muted: bool) -> None:
+                      sent: List[str], muted: bool,
+                      schedule: Optional[ScheduleResult] = None) -> None:
         cur = bool(snap.grid_present)
         confirmed = self.store.get("light_confirmed_state")
         if confirmed is None:
@@ -204,8 +260,11 @@ class NotifyEngine:
                 if volt:
                     msg += f"\nНапруга мережі: {volt:.0f} В."
             else:
-                msg = (f"🔴 <b>Світло зникло, йобана русня!</b>\n"
+                msg = (f"🔴 <b>Світло зникло!</b>\n"
                        f"Перед цим світло було {dur}.")
+                restore = _restore_time(schedule, now) if schedule is not None else None
+                if restore is not None:
+                    msg += f"\n\nВідновлення по графіку {restore.strftime('%H.%M')}"
             self._emit(sent, msg, muted)
 
     def get_light_duration(self, now: Optional[datetime] = None) -> str:
