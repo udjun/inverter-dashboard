@@ -20,6 +20,7 @@ HTTP-API, що й вебпанель зарядки:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Optional
@@ -50,6 +51,12 @@ START_MSG = ("🟢🚗 <b>Зарядку авто відновлено</b>\n"
 # світла станція розблокувалась і зарядка реально почалась.
 BEGIN_MSG = ("🟢🚗 <b>Зарядку авто розпочато</b>\n"
              "Повернулась мережа.")
+# Розблокували після перерваної сесії, але авто так і не почало заряджатись
+# (навіть після «нуджів») — потрібне ручне втручання.
+FAIL_MSG = ("⚠️ <b>Зарядка авто не відновилась</b>\n"
+            "Мережа повернулась і напруга в нормі, але авто не почало "
+            "заряджатись. Відкрийте застосунок Tesla і натисніть "
+            "«Почати зарядку».")
 
 
 class ChargerController:
@@ -72,12 +79,29 @@ class ChargerController:
         self._session_interrupted = self._load_bool(_KV_SESSION_INTERRUPTED)
         self.start_watch_seconds = max(0, int(
             getattr(settings, "charger_start_watch_seconds", 180) or 0))
+        # --- Розумне відновлення ---
+        self.smart_resume = bool(getattr(settings, "charger_smart_resume_enabled", True))
+        self.resume_min_voltage = float(getattr(settings, "charger_resume_min_voltage", 215.0) or 0)
+        self.resume_volt_stable_s = max(0, int(
+            getattr(settings, "charger_resume_voltage_stable_seconds", 60) or 0))
+        self.resume_max_wait_s = max(0, int(
+            getattr(settings, "charger_resume_max_wait_seconds", 900) or 0))
+        self.resume_confirm_s = max(0, int(
+            getattr(settings, "charger_resume_confirm_seconds", 120) or 0))
+        self.resume_nudge_interval_s = max(30, int(
+            getattr(settings, "charger_resume_nudge_interval_seconds", 180) or 180))
+        self.resume_deadline_s = max(0, int(
+            getattr(settings, "charger_resume_deadline_seconds", 1200) or 0))
         self._absent_count = 0                       # підтвердження відсутності мережі
         self._grid_back_ts: Optional[datetime] = None  # коли мережа повернулась
         self._last_record_ts: Optional[datetime] = None  # коли востаннє писали лічильник
-        # До цього часу стежимо, чи почалась зарядка після розблокування
-        # (авто могли підключити під час відключення). None — не стежимо.
-        self._start_watch_until: Optional[datetime] = None
+        # Відколи напруга безперервно >= resume_min_voltage (None — зараз нижче).
+        self._volt_ok_since: Optional[datetime] = None
+        # Вікно перевірки «чи поїхала зарядка» після розблокування (None — не стежимо).
+        self._resume_until: Optional[datetime] = None
+        self._resume_interrupted = False     # чи була перервана активна сесія
+        self._resume_started_ts: Optional[datetime] = None  # коли розблокували
+        self._last_nudge_ts: Optional[datetime] = None      # коли востаннє «штовхали»
 
     # ---- службове ----
     def _now(self) -> datetime:
@@ -223,13 +247,21 @@ class ChargerController:
         if snap.grid_present is None:
             return
         if bool(snap.grid_present):
-            await self._on_grid_present()
+            await self._on_grid_present(snap)
         else:
             await self._on_grid_absent()
 
+    def _reset_resume(self) -> None:
+        """Скинути стан перевірки відновлення зарядки."""
+        self._resume_until = None
+        self._resume_interrupted = False
+        self._resume_started_ts = None
+        self._last_nudge_ts = None
+
     async def _on_grid_absent(self) -> None:
         self._grid_back_ts = None
-        self._start_watch_until = None   # світло знову зникло — не стежимо за стартом
+        self._volt_ok_since = None
+        self._reset_resume()             # світло знову зникло — не стежимо за стартом
         self._absent_count += 1
         if self._absent_count < self.confirm:
             return
@@ -256,21 +288,51 @@ class ChargerController:
                 else:
                     self._save_session_interrupted(False)
 
-    async def _on_grid_present(self) -> None:
+    def _track_voltage(self, snap: InverterSnapshot, now: datetime) -> None:
+        """Відстежує, відколи напруга безперервно >= resume_min_voltage."""
+        v = snap.grid_voltage
+        if v is not None and v >= self.resume_min_voltage:
+            if self._volt_ok_since is None:
+                self._volt_ok_since = now
+        else:
+            self._volt_ok_since = None
+
+    def _voltage_firm(self, snap: InverterSnapshot, now: datetime) -> bool:
+        """Напруга зараз у нормі (миттєво)."""
+        v = snap.grid_voltage
+        return v is not None and v >= self.resume_min_voltage
+
+    def _voltage_stable(self, now: datetime) -> bool:
+        """Напруга тримається >= min уже resume_volt_stable_s секунд."""
+        return (self._volt_ok_since is not None
+                and (now - self._volt_ok_since).total_seconds() >= self.resume_volt_stable_s)
+
+    async def _on_grid_present(self, snap: InverterSnapshot) -> None:
         self._absent_count = 0
-        # Спостереження «чи почалась зарядка» після розблокування — незалежно
-        # від стану блокування (на цей момент станцію вже розблоковано).
-        if self._start_watch_until is not None:
-            await self._check_charging_started()
+        now = self._now()
+        self._track_voltage(snap, now)
+
+        # Уже розблокували — стежимо, чи реально поїхала зарядка.
+        if self._resume_until is not None:
+            await self._resume_watch(snap, now)
+            return
+
         if not self._locked_by_us:
             self._grid_back_ts = None
             return
-        now = self._now()
+
         if self._grid_back_ts is None:
             self._grid_back_ts = now
             return
-        if now - self._grid_back_ts < self.resume_delay:
+        elapsed = (now - self._grid_back_ts).total_seconds()
+        if elapsed < self.resume_delay.total_seconds():
             return
+        # Розумний гейт: чекаємо, доки напруга підніметься і ТРИМАЄТЬСЯ, але не
+        # довше за стелю (щоб не зависнути назавжди на кволій мережі).
+        if self.smart_resume and not self._voltage_stable(now) \
+                and elapsed < self.resume_max_wait_s:
+            return
+
         loc = await self._get_lock_state()
         if loc is None:
             return  # зарядка офлайн — спробуємо наступного циклу
@@ -278,28 +340,72 @@ class ChargerController:
             return  # не вдалось — повторимо наступного циклу
         self._save_locked_flag(False)
         self._grid_back_ts = None
-        if self._session_interrupted:
-            # Була перервана активна зарядка — одразу «відновлено».
-            self._notify(START_MSG)
-            self._start_watch_until = None
-        elif self.start_watch_seconds > 0:
-            # Сесії не було, але авто могли підключити під час відключення —
-            # постежимо, чи реально почнеться зарядка після розблокування.
-            self._start_watch_until = self._now() + timedelta(
-                seconds=self.start_watch_seconds)
+
+        interrupted = self._session_interrupted
         self._save_session_interrupted(False)
 
-    async def _check_charging_started(self) -> None:
-        """Після розблокування стежимо, чи почалась зарядка, і якщо так —
-        шлемо «розпочато» (для авто, підключеного під час відключення)."""
-        if self._start_watch_until is None:
+        if not self.smart_resume:
+            # Старе поведінка: перервану сесію одразу «відновлено»; інакше
+            # коротке вікно на BEGIN без нуджів/алертів.
+            if interrupted:
+                self._notify(START_MSG)
+            elif self.start_watch_seconds > 0:
+                self._resume_interrupted = False
+                self._resume_started_ts = now
+                self._last_nudge_ts = None
+                self._resume_until = now + timedelta(seconds=self.start_watch_seconds)
             return
-        if self._now() >= self._start_watch_until:
-            self._start_watch_until = None    # вікно вийшло — тиша
+
+        # Розумне відновлення: НЕ рапортуємо одразу — спершу переконаємось,
+        # що зарядка реально пішла (і за потреби «штовхнемо»).
+        self._resume_interrupted = interrupted
+        self._resume_started_ts = now
+        self._last_nudge_ts = None
+        dl = self.resume_deadline_s if interrupted else self.start_watch_seconds
+        self._resume_until = (now + timedelta(seconds=dl)) if dl > 0 else None
+        if self._resume_until is None:
+            # Нема за чим стежити (не було сесії і вікно 0) — тиша.
+            self._reset_resume()
+
+    async def _nudge(self) -> None:
+        """Делікатно «штовхнути» авто до повторного старту: lock=1 -> пауза ->
+        lock=0 (станція на мить забирає живлення, і Tesla ре-ініціює сесію)."""
+        log.info("Зарядка: нудж (lock=1->lock=0) для повторного старту сесії")
+        if await self._set_lock(1):
+            await asyncio.sleep(3)
+            await self._set_lock(0)
+
+    async def _resume_watch(self, snap: InverterSnapshot, now: datetime) -> None:
+        """Після розблокування перевіряє, чи поїхала зарядка. Якщо так — шле
+        відповідне сповіщення. Якщо ні: для перерваної сесії періодично штовхає
+        (лише коли напруга в нормі), а по дедлайну шле алерт. Для «спекулятивного»
+        BEGIN-вікна — лише тихо чекає й шле BEGIN, якщо почалось."""
+        if self._resume_until is None:
             return
         d = await self.fetch_status()
-        if not d:
+        charging = bool(d) and self._is_charging(d)
+        if charging:
+            self._notify(START_MSG if self._resume_interrupted else BEGIN_MSG)
+            self._reset_resume()
             return
-        if self._is_charging(d):
-            self._start_watch_until = None
-            self._notify(BEGIN_MSG)
+
+        if now >= self._resume_until:
+            if self._resume_interrupted:
+                self._notify(FAIL_MSG)      # перервану сесію так і не вдалось підняти
+            self._reset_resume()
+            return
+
+        # Нудж — лише для перерваної сесії, коли станція доступна й напруга тверда.
+        if not (self._resume_interrupted and self.smart_resume and d):
+            return
+        if not self._voltage_firm(snap, now):
+            return
+        since_start = (now - self._resume_started_ts).total_seconds() \
+            if self._resume_started_ts else 0
+        if since_start < self.resume_confirm_s:
+            return  # даємо авто шанс стартувати само перед першим нуджем
+        since_nudge = (now - self._last_nudge_ts).total_seconds() \
+            if self._last_nudge_ts else None
+        if since_nudge is None or since_nudge >= self.resume_nudge_interval_s:
+            await self._nudge()
+            self._last_nudge_ts = now
