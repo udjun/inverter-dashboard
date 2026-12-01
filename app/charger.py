@@ -241,15 +241,22 @@ class ChargerController:
     async def process(self, snap: Optional[InverterSnapshot]) -> None:
         if not self.enabled:
             return
-        # Без надійних даних про мережу нічого не чіпаємо.
-        if snap is None or not getattr(snap, "online", False):
+        have_grid = (snap is not None and getattr(snap, "online", False)
+                     and snap.grid_present is not None)
+        if have_grid:
+            if bool(snap.grid_present):
+                await self._on_grid_present(snap)
+            else:
+                await self._on_grid_absent()
             return
-        if snap.grid_present is None:
-            return
-        if bool(snap.grid_present):
-            await self._on_grid_present(snap)
-        else:
-            await self._on_grid_absent()
+        # Немає надійного знімка інвертора (deye_local завмер/блимає). Якщо ми
+        # вже в процесі відновлення після повернення світла — НЕ замерзаємо:
+        # ведемо його по /status самої станції (там є і напруга, і факт
+        # зарядки), щоб нуджі та алерт спрацьовували навіть коли джерело
+        # інвертора недоступне. Блокування/розблокування ж (до входу в
+        # resume-watch) усе одно потребує надійних даних про мережу.
+        if self._resume_until is not None:
+            await self._resume_watch(None, self._now())
 
     def _reset_resume(self) -> None:
         """Скинути стан перевірки відновлення зарядки."""
@@ -297,9 +304,28 @@ class ChargerController:
         else:
             self._volt_ok_since = None
 
-    def _voltage_firm(self, snap: InverterSnapshot, now: datetime) -> bool:
-        """Напруга зараз у нормі (миттєво)."""
-        v = snap.grid_voltage
+    @staticmethod
+    def _volt_from_status(d: Optional[dict]) -> Optional[float]:
+        """Напруга мережі з /status зарядки. Станція віддає децивольти
+        (напр. 2208 -> 220.8 В). Якщо мережі нема — станція без живлення:
+        або не відповідає, або повертає ~0."""
+        if not d:
+            return None
+        try:
+            v = float(d.get("volt"))
+        except (TypeError, ValueError):
+            return None
+        if v <= 0:
+            return None
+        return v / 10.0 if v > 400 else v
+
+    def _voltage_firm(self, snap: Optional[InverterSnapshot], now: datetime,
+                      d: Optional[dict] = None) -> bool:
+        """Напруга зараз у нормі (миттєво). Якщо знімка інвертора нема —
+        беремо напругу з /status самої станції."""
+        v = snap.grid_voltage if snap is not None else None
+        if v is None:
+            v = self._volt_from_status(d)
         return v is not None and v >= self.resume_min_voltage
 
     def _voltage_stable(self, now: datetime) -> bool:
@@ -375,7 +401,7 @@ class ChargerController:
             await asyncio.sleep(3)
             await self._set_lock(0)
 
-    async def _resume_watch(self, snap: InverterSnapshot, now: datetime) -> None:
+    async def _resume_watch(self, snap: Optional[InverterSnapshot], now: datetime) -> None:
         """Після розблокування перевіряє, чи поїхала зарядка. Якщо так — шле
         відповідне сповіщення. Якщо ні: для перерваної сесії періодично штовхає
         (лише коли напруга в нормі), а по дедлайну шле алерт. Для «спекулятивного»
@@ -390,6 +416,14 @@ class ChargerController:
             return
 
         if now >= self._resume_until:
+            # FAIL шлемо лише якщо справді БАЧИМО мережу (станція відповідає або
+            # є знімок зі світлом). Якщо підтвердити мережу не можемо (джерело
+            # завмерло І станція недоступна) — не рапортуємо хибно: тримаємо
+            # вікно до наступного разу, коли мережу стане видно.
+            grid_seen = (snap is not None and bool(getattr(snap, "grid_present", False))) \
+                or bool(d)
+            if not grid_seen:
+                return
             if self._resume_interrupted:
                 self._notify(FAIL_MSG)      # перервану сесію так і не вдалось підняти
             self._reset_resume()
@@ -398,7 +432,7 @@ class ChargerController:
         # Нудж — лише для перерваної сесії, коли станція доступна й напруга тверда.
         if not (self._resume_interrupted and self.smart_resume and d):
             return
-        if not self._voltage_firm(snap, now):
+        if not self._voltage_firm(snap, now, d):
             return
         since_start = (now - self._resume_started_ts).total_seconds() \
             if self._resume_started_ts else 0
