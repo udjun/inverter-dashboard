@@ -182,6 +182,20 @@ class DeyeLocalSource(InverterSource):
         else:
             grid_present = abs(grid_power) > 1
 
+        # Потужність генератора. Окремий регістр GEN-порту в цій «low»-карті
+        # надійно не ідентифікований, тож виводимо її з балансу потужностей:
+        # джерела = навантаження + заряд батареї − сонце − мережа
+        # (знаки: grid_power >0 імпорт, battery_power >0 розряд / <0 заряд).
+        # Генератор працює лише коли мережі немає (GEN і GRID на вході інвертора
+        # взаємовиключні), тож рахуємо тільки при grid_present=False — це прибирає
+        # хибні значення від шуму вимірювань під час штатної роботи від мережі.
+        # Коли генератора немає, залишок балансу сам виходить ~0.
+        gen_power = 0.0
+        if not grid_present:
+            resid = (load_power - pv_power - grid_power - battery_power)
+            if resid > self.s.gen_power_min_w:
+                gen_power = round(resid, 1)
+
         return InverterSnapshot(
             ts=datetime.now(self.tz),
             online=True,
@@ -212,4 +226,5 @@ class DeyeLocalSource(InverterSource):
             battery_rated_capacity_ah=battery_rated_capacity_ah,
             total_charge_kwh=total_charge_kwh,
             total_discharge_kwh=total_discharge_kwh,
+            gen_power=gen_power,
         )

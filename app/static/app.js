@@ -162,7 +162,7 @@ function renderStatus(d) {
       s.battery_current == null ? "off" : "ok"),
     tile("Генератор",
       `${s.gen_power == null ? "—" : Math.round(s.gen_power)}<span class="u">Вт</span>`,
-      s.gen_power != null && s.gen_power > 10 ? `${(s.gen_voltage || 0).toFixed(0)} В` : "вимкнено",
+      s.gen_power != null && s.gen_power > 10 ? (s.gen_voltage ? `${s.gen_voltage.toFixed(0)} В` : "працює") : "вимкнено",
       s.gen_power != null && s.gen_power > 10 ? "ok" : "off"),
   ];
   el.innerHTML = tiles.join("");
