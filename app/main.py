@@ -76,7 +76,7 @@ async def lifespan(app: FastAPI):
     schedule_provider = build_schedule_provider(settings)
 
     telegram = TelegramBot(settings)
-    engine = NotifyEngine(settings, telegram)
+    engine = NotifyEngine(settings, telegram, event_sink=db.log_event)
 
     # Другий графік (інша адреса) + окремий бот/канал: лише нагадування
     # «за N хв до відключення». Вмикається, лише коли задано токен і чат.
@@ -226,6 +226,12 @@ async def api_schedule():
 @app.get("/api/history")
 async def api_history(hours: int = 24):
     return JSONResponse({"rows": db.get_history(hours=hours)})
+
+
+@app.get("/api/events")
+async def api_events(limit: int = 50):
+    """Лог подій (сповіщень): коли і про що спрацював алерт."""
+    return JSONResponse({"rows": db.get_events(limit=limit)})
 
 
 @app.get("/api/daily")

@@ -137,10 +137,14 @@ def _block_start_hm(slot) -> tuple:
 
 class NotifyEngine:
     def __init__(self, settings: Settings, notifier: Notifier,
-                 store: Optional[Store] = None):
+                 store: Optional[Store] = None,
+                 event_sink: Optional[Callable[[str, str, bool], None]] = None):
         self.s = settings
         self.notifier = notifier
         self.store = store or DbStore()
+        # Куди писати подію (час, текст, muted). У проді — db.log_event;
+        # у тестах лишається None, тож БД не чіпаємо.
+        self._event_sink = event_sink
 
     # ---- допоміжне ----
     def _is_muted(self, now: datetime) -> bool:
@@ -153,6 +157,13 @@ class NotifyEngine:
             return False
 
     def _emit(self, sent: List[str], text: str, muted: bool) -> None:
+        # Подію фіксуємо завжди (навіть під mute) — щоб потім бачити час і
+        # значення, напр. температуру при перегріві.
+        if self._event_sink is not None:
+            try:
+                self._event_sink(self._now().isoformat(timespec="seconds"), text, muted)
+            except Exception:  # noqa: BLE001 — лог подій не має ламати сповіщення
+                log.exception("не вдалося записати подію в event_log")
         if muted:
             log.info("[mute] придушено: %s", text.replace("\n", " ")[:80])
             return

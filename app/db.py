@@ -36,7 +36,21 @@ def init_db() -> None:
                 battery_power REAL,
                 load_power REAL,
                 battery_soc REAL,
-                battery_energy_kwh REAL
+                battery_energy_kwh REAL,
+                inverter_temp REAL
+            )
+            """
+        )
+        # Лог подій (сповіщень): коли і про що спрацював алерт — щоб потім
+        # бачити точний час і значення (напр. температуру при перегріві),
+        # бо текст у файловий лог не пишеться, а знімки історії короткі.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS event_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts TEXT NOT NULL,
+                message TEXT,
+                muted INTEGER NOT NULL DEFAULT 0
             )
             """
         )
@@ -86,6 +100,7 @@ def init_db() -> None:
         )
         # Міграції: додаємо нові колонки до наявних таблиць, якщо їх ще немає.
         _ensure_column(conn, "daily_summary", "total_charger_kwh", "REAL")
+        _ensure_column(conn, "history", "inverter_temp", "REAL")
         conn.commit()
 
 
@@ -128,8 +143,9 @@ def add_history(snap: InverterSnapshot) -> None:
             """
             INSERT OR REPLACE INTO history
             (ts, online, grid_present, grid_voltage, pv_power, grid_power,
-             battery_power, load_power, battery_soc, battery_energy_kwh)
-            VALUES (?,?,?,?,?,?,?,?,?,?)
+             battery_power, load_power, battery_soc, battery_energy_kwh,
+             inverter_temp)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 snap.ts.isoformat(timespec="seconds"),
@@ -142,6 +158,7 @@ def add_history(snap: InverterSnapshot) -> None:
                 snap.load_power,
                 snap.battery_soc,
                 snap.battery_energy_kwh,
+                snap.inverter_temp,
             ),
         )
         conn.commit()
@@ -317,6 +334,28 @@ def get_charge_temp_log(hours: int = 48) -> List[dict]:
     return [dict(r) for r in rows]
 
 
+def log_event(ts: str, message: str, muted: bool = False) -> None:
+    """Записати подію (сповіщення) в лог: час + текст (+ чи було «mute»)."""
+    # Прибираємо прості HTML-теги, щоб у лозі був чистий текст.
+    clean = (message or "").replace("<b>", "").replace("</b>", "")
+    with _lock, _connect() as conn:
+        conn.execute(
+            "INSERT INTO event_log(ts, message, muted) VALUES (?,?,?)",
+            (ts, clean, 1 if muted else 0),
+        )
+        conn.commit()
+
+
+def get_events(limit: int = 100) -> List[dict]:
+    """Останні події (сповіщення), найновіші зверху."""
+    with _lock, _connect() as conn:
+        rows = conn.execute(
+            "SELECT ts, message, muted FROM event_log ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def get_daily_summary(days: Optional[int] = None) -> List[dict]:
     """Добові підсумки, найновіші зверху. days=None — усі."""
     with _lock, _connect() as conn:
@@ -334,8 +373,11 @@ def get_daily_summary(days: Optional[int] = None) -> List[dict]:
     return [dict(r) for r in rows]
 
 
-def purge_old(days: int = 14) -> None:
+def purge_old(days: int = 14, event_days: int = 180) -> None:
     cutoff = (datetime.now().astimezone() - timedelta(days=days)).isoformat()
+    ev_cutoff = (datetime.now().astimezone() - timedelta(days=event_days)).isoformat()
     with _lock, _connect() as conn:
         conn.execute("DELETE FROM history WHERE ts < ?", (cutoff,))
+        # Події зберігаємо значно довше (вони дрібні й потрібні для діагностики).
+        conn.execute("DELETE FROM event_log WHERE ts < ?", (ev_cutoff,))
         conn.commit()
