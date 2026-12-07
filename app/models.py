@@ -35,7 +35,8 @@ class InverterSnapshot:
     battery_current: Optional[float] = None   # А (>0 розряд, <0 заряд)
     rated_power: Optional[float] = None        # Вт (номінал інвертора)
     gen_power: Optional[float] = None          # Вт (генератор)
-    gen_voltage: Optional[float] = None        # В (генератор)
+    gen_voltage: Optional[float] = None        # В (генератор, reg148)
+    gen_frequency: Optional[float] = None      # Гц (активне AC-джерело, reg192)
     # --- Добова енергія (кВт·год) ---
     daily_pv_kwh: Optional[float] = None
     daily_consumption_kwh: Optional[float] = None

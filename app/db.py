@@ -37,7 +37,9 @@ def init_db() -> None:
                 load_power REAL,
                 battery_soc REAL,
                 battery_energy_kwh REAL,
-                inverter_temp REAL
+                inverter_temp REAL,
+                gen_voltage REAL,
+                gen_frequency REAL
             )
             """
         )
@@ -101,6 +103,8 @@ def init_db() -> None:
         # Міграції: додаємо нові колонки до наявних таблиць, якщо їх ще немає.
         _ensure_column(conn, "daily_summary", "total_charger_kwh", "REAL")
         _ensure_column(conn, "history", "inverter_temp", "REAL")
+        _ensure_column(conn, "history", "gen_voltage", "REAL")
+        _ensure_column(conn, "history", "gen_frequency", "REAL")
         conn.commit()
 
 
@@ -144,8 +148,8 @@ def add_history(snap: InverterSnapshot) -> None:
             INSERT OR REPLACE INTO history
             (ts, online, grid_present, grid_voltage, pv_power, grid_power,
              battery_power, load_power, battery_soc, battery_energy_kwh,
-             inverter_temp)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+             inverter_temp, gen_voltage, gen_frequency)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 snap.ts.isoformat(timespec="seconds"),
@@ -159,6 +163,8 @@ def add_history(snap: InverterSnapshot) -> None:
                 snap.battery_soc,
                 snap.battery_energy_kwh,
                 snap.inverter_temp,
+                snap.gen_voltage,
+                snap.gen_frequency,
             ),
         )
         conn.commit()

@@ -101,7 +101,6 @@ class DeyeLocalSource(InverterSource):
             for start, count in _BLOCKS:
                 out[start] = modbus.read_holding_registers(
                     register_addr=start, quantity=count)
-            return out
         except Exception:
             # Скинути з'єднання, щоб наступне опитування перепідключилося.
             try:
@@ -110,6 +109,7 @@ class DeyeLocalSource(InverterSource):
                 pass
             self._modbus = None
             raise
+        return out
 
     # --- Перетворення регістрів у знімок ---
     def _build(self, blocks: Dict[int, List[int]]) -> InverterSnapshot:
@@ -196,6 +196,19 @@ class DeyeLocalSource(InverterSource):
             if resid > self.s.gen_power_min_w:
                 gen_power = round(resid, 1)
 
+        # Напруга та частота GEN-порту. Регістри підтверджено емпірично для цієї
+        # «low»-карти (звірено на переході генератор↔мережа):
+        #   reg 148 — напруга GEN (×0.1 В): ~220 В під час генератора, ~10 В без нього;
+        #   reg 192 — частота активного AC-джерела (×0.01 Гц): = частота генератора,
+        #             коли живить генератор (мережі немає), інакше частота мережі.
+        # Показуємо лише коли мережі немає (GEN і GRID взаємовиключні на вході),
+        # щоб у штатному режимі від мережі не плутати з її параметрами.
+        gen_voltage = None
+        gen_frequency = None
+        if not grid_present:
+            gen_voltage = u(148, 0.1)
+            gen_frequency = u(192, 0.01)
+
         return InverterSnapshot(
             ts=datetime.now(self.tz),
             online=True,
@@ -227,4 +240,6 @@ class DeyeLocalSource(InverterSource):
             total_charge_kwh=total_charge_kwh,
             total_discharge_kwh=total_discharge_kwh,
             gen_power=gen_power,
+            gen_voltage=gen_voltage,
+            gen_frequency=gen_frequency,
         )
