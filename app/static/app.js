@@ -369,27 +369,6 @@ async function loadHistory() {
   catch (e) { console.warn(e); }
 }
 
-/* ---------------- events (сповіщення) ---------------- */
-function renderEvents(data) {
-  const el = $("events-list");
-  if (!el) return;
-  const rows = (data && data.rows) || [];
-  if (!rows.length) { el.innerHTML = '<p class="muted small">Подій ще немає</p>'; return; }
-  el.innerHTML = rows.map((r) => {
-    const dt = new Date(r.ts);
-    const when = dt.toLocaleString("uk-UA",
-      { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    const msg = (r.message || "").replace(/</g, "&lt;").replace(/\n/g, " · ");
-    const mutedTag = r.muted ? ' <span class="ev-muted">🔕 беззвучно</span>' : "";
-    return `<div class="ev-row"><span class="ev-when">${when}</span>` +
-           `<span class="ev-msg">${msg}${mutedTag}</span></div>`;
-  }).join("");
-}
-async function loadEvents() {
-  try { renderEvents(await getJSON("/api/events?limit=50")); }
-  catch (e) { console.warn(e); }
-}
-
 /* ---------------- refresh ---------------- */
 async function refresh() {
   let ok = false;
@@ -404,7 +383,6 @@ async function refresh() {
   try { renderCharger(await getJSON("/api/charger")); } catch (e) { console.warn(e); }
   try { renderCarMonthly(await getJSON("/api/charger-monthly")); } catch (e) { console.warn(e); }
   loadHistory();
-  loadEvents();
   return ok;
 }
 

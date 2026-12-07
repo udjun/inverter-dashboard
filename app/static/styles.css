@@ -191,11 +191,3 @@ footer { padding: 16px 20px; border-top: 1px solid var(--border); text-align: ce
   .bat-ring-wrap, .bat-ring { width: 120px; height: 120px; }
   .status-tiles { grid-template-columns: repeat(2, 1fr); }
 }
-
-/* --- Події (лог сповіщень) --- */
-.events-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
-.ev-row { display: flex; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--border); font-size: 14px; }
-.ev-row:last-child { border-bottom: none; }
-.ev-when { color: var(--muted); white-space: nowrap; flex: 0 0 auto; min-width: 92px; }
-.ev-msg { color: var(--text); }
-.ev-muted { color: var(--muted); font-size: 12px; margin-left: 6px; }
